@@ -126,6 +126,7 @@ password: keep them only in `.env` or `espn_cookies.json`, and on Linux/macOS ru
 | --- | --- |
 | List commands / version | `python -m fh_companion --help` (or `--version`) |
 | Test the write guard (no network, no cookies) | `python -m tests.test_guard` |
+| Run every offline test | `python -m tests.run_all` |
 | Pull league data (read-only) | `python -m fh_companion.pull_espn` |
 | Analyze roster and free agents | `python -m fh_companion.analyze` (optional `--out-dir DIR`) |
 | Preview lineup moves (no writes) | `python -m fh_companion.set_lineups` |

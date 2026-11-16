@@ -33,8 +33,7 @@ pip install -r requirements.txt
 cp config.example.json config.json                     # Windows: Copy-Item config.example.json config.json
 cp .env.example .env                                   # then fill in league/team ids and ESPN cookies
 python -m fh_companion --help                          # list commands
-python -m tests.test_guard                             # offline self-test
-python -m tests.test_lineup_opt                        # offline lineup optimizer tests
+python -m tests.run_all                                # all offline tests (no cookies, no network)
 python -m fh_companion.pull_espn && python -m fh_companion.analyze
 python -m fh_companion.set_lineups                     # preview moves (no writes)
 ```
@@ -109,12 +108,14 @@ python3 -m fh_companion.set_lineups        # plan (read-only, prints the moves i
 python3 -m fh_companion.set_lineups run    # WRITES lineup changes to ESPN
 python3 -m fh_companion.set_lineups verify # re-reads lineups and reports mismatches
 python3 -m fh_companion.report             # read-only HTML report -> data/report/index.html
+python3 -m tests.run_all                   # every offline test (no network, no cookies)
 python3 -m tests.test_guard                # proves the write guard blocks non-lineup payloads (no network)
 python3 -m tests.test_report               # report tests on fake fixtures (no network)
 ```
 
 `analyze` exits with a clear message if the pull file is missing, is not valid JSON, or does not look
-like a pull (no traceback).
+like a pull (no traceback). GitHub Actions runs `python -m tests.run_all` on Python 3.9 and 3.12
+for pushes and pull requests to `main`.
 
 Daily automation (any OS: `python -m fh_companion.daily [run]`; Linux shell version below):
 

@@ -114,7 +114,7 @@ python3 -m tests.test_report               # report tests on fake fixtures (no n
 ```
 
 `analyze` exits with a clear message if the pull file is missing, is not valid JSON, or does not look
-like a pull (no traceback). GitHub Actions runs `python -m tests.run_all` on Python 3.9 and 3.12
+like a pull (no traceback). GitHub Actions runs `python -m tests.run_all` on Python 3.12 and 3.13
 for pushes and pull requests to `main`.
 
 Daily automation (any OS: `python -m fh_companion.daily [run]`; Linux shell version below):

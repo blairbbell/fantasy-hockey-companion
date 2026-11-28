@@ -79,7 +79,8 @@ cp .env.example .env                    # optional; env vars override config.jso
 | `stale_hours` | Report only: daily status older than this shows as stale (default 26) |
 
 Environment overrides: `FH_LEAGUE_ID`, `FH_TEAM_ID`, `FH_SEASON`, `FH_SEASON_START`, `FH_DATA_DIR`,
-`FH_CONFIG`, `ESPN_COOKIES_FILE`, `ESPN_S2`, `ESPN_SWID`, `FH_STATUS_FILE`, `FH_LOG_DIR`, `FH_REPORT_OUT`.
+`FH_CONFIG`, `ESPN_COOKIES_FILE`, `ESPN_S2`, `ESPN_SWID`, `FH_STATUS_FILE`, `FH_LOG_DIR`, `FH_REPORT_OUT`,
+`FH_REPORT_NOTIFY_CMD`.
 Invalid JSON and mistyped values in `config.json` (or a bad env override) fail with a clear error;
 unknown keys are ignored with a warning.
 
@@ -146,13 +147,20 @@ Logs go to `data/logs/daily_YYYYMMDD.log` (30 days kept). `data/logs/LAST_STATUS
 It makes three or four GET requests to ESPN's read API (`mStatus`/`mSettings`/`mRoster`/`mTeam`, `mTransactions2`,
 and a player lookup for claim targets). The module does not import the write helpers, and its HTTP wrapper has no
 method that can POST. Options: `--out PATH`, `--json PATH` (model as JSON), `--fixture snapshot.json` (render offline),
-`--save-snapshot PATH`, `--wait-for-today MIN` (wait for today's `LAST_STATUS` first).
+`--save-snapshot PATH`, `--wait-for-today MIN` (wait for today's `LAST_STATUS` first), `--notify-cmd CMD` (run
+`CMD title message` when a human is needed), `--notify-dry-run` (print that title and message without running it).
+
+If `FH_REPORT_NOTIFY_CMD` or `--notify-cmd` is set, the report sends one alert when the last daily run is not OK
+(failed, missing, unparsed, or stale) or when a healthy player is sitting in an IR slot, and stays quiet otherwise.
+Leave the command unset if you do not want alerts. `scripts/report_after_daily.sh` forwards the environment variable
+and also alerts if the report process crashes or times out.
 
 To refresh it after the daily run, add a separate cron line (it waits up to 40 minutes for that day's status, runs
 at low priority with a timeout, and never touches the lineup job):
 
 ```bash
 # 20 9 * * * /path/to/fantasy-hockey-companion/scripts/report_after_daily.sh
+# optional: FH_REPORT_NOTIFY_CMD="your-notifier push"
 ```
 
 Draft day (offline, no login): copy `examples/rankings.example.csv` to `rankings.csv`, fill in your rankings, then

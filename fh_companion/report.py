@@ -12,6 +12,7 @@ Usage:
   python -m fh_companion.report --fixture f.json        # offline render from a saved/fake snapshot
   python -m fh_companion.report --wait-for-today 30     # wait up to 30 min for today's LAST_STATUS first
   options: --out PATH   --save-snapshot PATH   --json PATH
+           --notify-cmd CMD   --notify-dry-run   (or env FH_REPORT_NOTIFY_CMD)
 """
 from __future__ import annotations
 
@@ -20,6 +21,8 @@ import html
 import json
 import os
 import re
+import shlex
+import subprocess
 import sys
 import time
 from datetime import datetime
@@ -387,6 +390,84 @@ def render(model) -> str:
     return "\n".join(out)
 
 
+
+def alert_events(model) -> list[dict]:
+    """Alerts a person should see. Empty list means stay quiet. No secrets in the text."""
+    events = []
+    status = model.get("status") or {}
+    state = status.get("state")
+    if state != "ok":
+        reason = status.get("reason") or status.get("result") or state or "unknown status"
+        events.append({
+            "kind": "run_failed",
+            "title": "Fantasy hockey: lineup run needs a look",
+            "message": str(reason),
+        })
+    healthy = (model.get("tx") or {}).get("healthy_in_ir") or []
+    if healthy:
+        names = ", ".join((h.get("name") or "unknown") for h in healthy)
+        n = len(healthy)
+        noun = "player" if n == 1 else "players"
+        events.append({
+            "kind": "healthy_in_ir",
+            "title": "Fantasy hockey: healthy player in IR",
+            "message": (
+                f"{n} healthy {noun} in an IR slot ({names}). "
+                "ESPN blocks adds and waiver claims until they are moved off IR. "
+                "The daily job cannot make IR moves."
+            ),
+        })
+    return events
+
+
+def alert_event(model) -> dict | None:
+    """One combined alert, or None when the report should stay quiet."""
+    events = alert_events(model)
+    if not events:
+        return None
+    if len(events) == 1:
+        return events[0]
+    return {
+        "kind": "multiple",
+        "title": "Fantasy hockey: needs a look",
+        "message": "\n\n".join(f"{e['title']}: {e['message']}" for e in events),
+    }
+
+
+def run_notify_cmd(cmd, title, message, dry_run=False) -> int:
+    """Run `cmd title message`. cmd is a shell-style string (split with shlex). No network in this helper."""
+    line = f"notify: {title}: {message}"
+    if dry_run or not cmd:
+        print(f"{line}" if dry_run else f"notify (no command configured): {title}: {message}")
+        if dry_run:
+            print(f"notify dry-run command: {cmd or '(none)'}")
+        return 0
+    args = shlex.split(cmd) + [title, message]
+    try:
+        r = subprocess.run(args, timeout=40, check=False, capture_output=True, text=True)
+    except OSError as e:
+        print(f"notify failed: {type(e).__name__}", file=sys.stderr)
+        return 1
+    if r.returncode != 0:
+        print(f"notify command exited {r.returncode}", file=sys.stderr)
+        return r.returncode
+    return 0
+
+
+def maybe_notify(model, notify_cmd="", dry_run=False) -> int:
+    """Send at most one alert when a human is needed. Quiet when the run is OK and IR is clean."""
+    event = alert_event(model)
+    if event is None:
+        if dry_run:
+            print("notify: none")
+        return 0
+    if dry_run:
+        return run_notify_cmd(notify_cmd, event["title"], event["message"], dry_run=True)
+    if not notify_cmd:
+        return 0
+    return run_notify_cmd(notify_cmd, event["title"], event["message"], dry_run=False)
+
+
 def build_model(snap, cfg, now=None) -> dict:
     now = now or datetime.now()
     return {"generated": now.astimezone().strftime("%Y-%m-%d %I:%M %p %Z"),
@@ -423,6 +504,11 @@ def main(argv=None):
     ap.add_argument("--save-snapshot", help="save the pulled snapshot JSON here (private data, keep git-ignored)")
     ap.add_argument("--wait-for-today", type=float, default=0, metavar="MIN",
                     help="wait up to MIN minutes for today's LAST_STATUS before rendering")
+    ap.add_argument("--notify-cmd", default=os.environ.get("FH_REPORT_NOTIFY_CMD") or "",
+                    help="if a human should be notified, run this command with title and message arguments "
+                         "(or set FH_REPORT_NOTIFY_CMD). Stay quiet when the run is OK and no healthy player is in IR.")
+    ap.add_argument("--notify-dry-run", action="store_true",
+                    help="print any notify title and message; do not run --notify-cmd")
     a = ap.parse_args(argv)
     cfg = CFG
     if a.wait_for_today:
@@ -439,6 +525,7 @@ def main(argv=None):
     print(f"report: status={model['status']['state']} pending={len(model['tx']['pending'])} "
           f"adds_left={model['tx']['adds_left']}/{model['tx']['adds_limit']} ir={len(model['tx']['ir'])} "
           f"healthy_in_ir={len(model['tx']['healthy_in_ir'])} roster={len(model['form'])} -> {out}")
+    maybe_notify(model, notify_cmd=a.notify_cmd, dry_run=a.notify_dry_run)
     return 0
 
 

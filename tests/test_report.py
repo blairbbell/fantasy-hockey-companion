@@ -3,6 +3,7 @@ Run: python3 -m tests.test_report   (or pytest)"""
 import copy
 import json
 import os
+import sys
 import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -138,6 +139,84 @@ def test_cli_fixture_writes_html():
         out = Path(t) / "index.html"
         assert R.main(["--fixture", str(FIX), "--out", str(out), "--json", str(Path(t) / "m.json")]) == 0
         assert "Pending moves" in out.read_text() and json.loads((Path(t) / "m.json").read_text())["tx"]["pending"]
+
+
+
+def test_alert_quiet_when_ok_and_ir_clean():
+    with tempfile.TemporaryDirectory() as t:
+        model = R.build_model(snap(), cfg(t, OK_LINE), now=NOW)
+        assert R.alert_events(model) == []
+        assert R.alert_event(model) is None
+        assert R.maybe_notify(model, notify_cmd="", dry_run=False) == 0
+
+
+def test_alert_healthy_in_ir():
+    with tempfile.TemporaryDirectory() as t:
+        s = snap()
+        bad = copy.deepcopy(s["team"]["entries"][0])
+        bad.update(playerId=9050, lineupSlotId=8, injuryStatus="NORMAL")
+        bad["player"].update(id=9050, fullName="Sample Healthy In IR", injuryStatus="ACTIVE", injured=False)
+        s["team"]["entries"].append(bad)
+        model = R.build_model(s, cfg(t, OK_LINE), now=NOW)
+        ev = R.alert_event(model)
+        assert ev is not None and ev["kind"] == "healthy_in_ir"
+        assert ev["title"] == "Fantasy hockey: healthy player in IR"
+        assert "Sample Healthy In IR" in ev["message"]
+        assert "daily job cannot make IR moves" in ev["message"]
+
+
+def test_alert_run_failed_and_combined():
+    with tempfile.TemporaryDirectory() as t:
+        fail_line = "2030-01-08 09:01:00 EST FAIL AUTH (pull): ESPN 401/403 - cookies expired"
+        ev = R.alert_event(R.build_model(snap(), cfg(t, fail_line), now=NOW))
+        assert ev is not None and ev["kind"] == "run_failed"
+        assert ev["title"] == "Fantasy hockey: lineup run needs a look"
+        assert ev["message"]
+
+        s = snap()
+        bad = copy.deepcopy(s["team"]["entries"][0])
+        bad.update(playerId=9050, lineupSlotId=8)
+        bad["player"].update(id=9050, fullName="Sample Healthy In IR", injuryStatus="ACTIVE", injured=False)
+        s["team"]["entries"].append(bad)
+        ev2 = R.alert_event(R.build_model(s, cfg(t, fail_line), now=NOW))
+        assert ev2 is not None and ev2["kind"] == "multiple"
+        assert ev2["title"] == "Fantasy hockey: needs a look"
+        assert "lineup run needs a look" in ev2["message"] and "healthy player in IR" in ev2["message"]
+
+
+def test_notify_cmd_and_dry_run():
+    with tempfile.TemporaryDirectory() as t:
+        helper = Path(t) / "n.py"
+        dest = Path(t) / "out.txt"
+        helper.write_text(
+            "import sys\nfrom pathlib import Path\n"
+            "Path(sys.argv[1]).write_text(sys.argv[2] + chr(10) + sys.argv[3] + chr(10))\n"
+        )
+        s = snap()
+        bad = copy.deepcopy(s["team"]["entries"][0])
+        bad.update(playerId=9050, lineupSlotId=8)
+        bad["player"].update(id=9050, fullName="Sample Healthy In IR", injuryStatus="ACTIVE", injured=False)
+        s["team"]["entries"].append(bad)
+        model = R.build_model(s, cfg(t, OK_LINE), now=NOW)
+        cmd = f"{sys.executable} {helper} {dest}"
+        assert R.maybe_notify(model, notify_cmd=cmd, dry_run=True) == 0
+        assert not dest.exists()
+        assert R.maybe_notify(model, notify_cmd=cmd, dry_run=False) == 0
+        body = dest.read_text()
+        assert "Fantasy hockey: healthy player in IR" in body
+        assert "Sample Healthy In IR" in body
+        quiet = R.build_model(snap(), cfg(t, OK_LINE), now=NOW)
+        dest2 = Path(t) / "quiet.txt"
+        cmd2 = f"{sys.executable} {helper} {dest2}"
+        assert R.maybe_notify(quiet, notify_cmd=cmd2, dry_run=False) == 0
+        assert not dest2.exists()
+
+
+def test_cli_notify_dry_run_quiet_on_clean_fixture():
+    with tempfile.TemporaryDirectory() as t:
+        out = Path(t) / "index.html"
+        assert R.main(["--fixture", str(FIX), "--out", str(out), "--notify-dry-run"]) == 0
+        assert out.exists()
 
 
 def main():

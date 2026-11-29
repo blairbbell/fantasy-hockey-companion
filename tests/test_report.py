@@ -138,7 +138,11 @@ def test_cli_fixture_writes_html():
     with tempfile.TemporaryDirectory() as t:
         out = Path(t) / "index.html"
         assert R.main(["--fixture", str(FIX), "--out", str(out), "--json", str(Path(t) / "m.json")]) == 0
-        assert "Pending moves" in out.read_text() and json.loads((Path(t) / "m.json").read_text())["tx"]["pending"]
+        html = out.read_text()
+        assert "Pending moves" in html and json.loads((Path(t) / "m.json").read_text())["tx"]["pending"]
+        dated = Path(t) / "report-20300108.html"
+        assert dated.exists() and "Pending moves" in dated.read_text()
+        assert "Previous reports" in html and "report-20300108.html" in html
 
 
 
@@ -246,6 +250,22 @@ def test_week_schedule_absent_without_pro_teams():
     with tempfile.TemporaryDirectory() as t:
         html = R.render(R.build_model(s, cfg(t, OK_LINE), now=NOW))
         assert "id='games'" not in html
+
+
+
+def test_report_history_links_and_dated_copy():
+    with tempfile.TemporaryDirectory() as t:
+        out = Path(t) / "index.html"
+        older = Path(t) / "report-20300107.html"
+        older.write_text("<html>old</html>")
+        hist = R.list_report_history(out, when=NOW)
+        hrefs = [h["href"] for h in hist]
+        assert hrefs[0] == "report-20300108.html" and "report-20300107.html" in hrefs
+        model = R.build_model(snap(), cfg(t, OK_LINE), now=NOW, history=hist)
+        R.write_report_with_history(out, R.render(model), when=NOW)
+        assert out.exists() and (Path(t) / "report-20300108.html").exists()
+        assert "report-20300107.html" in out.read_text()
+        assert "Fantasy hockey report" in (Path(t) / "report-20300108.html").read_text()
 
 
 def main():

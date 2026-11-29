@@ -373,6 +373,52 @@ def week_schedule(snap, cfg) -> dict | None:
             "players": players, "days": days, "open_days": [x for x in days if x["open"]]}
 
 
+def dated_report_name(when) -> str:
+    d = when.date() if isinstance(when, datetime) else when
+    return f"report-{d.strftime('%Y%m%d')}.html"
+
+
+def list_report_history(out: Path, when=None, limit=10) -> list[dict]:
+    """Dated report-YYYYMMDD.html files next to the output page, newest first."""
+    when = when or datetime.now()
+    today = when.date() if isinstance(when, datetime) else when
+    found = []
+    parent = Path(out).parent
+    if parent.is_dir():
+        for path in sorted(parent.glob("report-????????.html"), reverse=True):
+            try:
+                d = datetime.strptime(path.stem.split("-", 1)[1], "%Y%m%d").date()
+            except (ValueError, IndexError):
+                continue
+            found.append({"date": d.isoformat(), "href": path.name, "label": f"{d.strftime('%b')} {d.day}"})
+    href = dated_report_name(today)
+    if not any(x["href"] == href for x in found):
+        found.insert(0, {"date": today.isoformat(), "href": href, "label": f"{today.strftime('%b')} {today.day}"})
+    # unique by href, keep order
+    seen, out_rows = set(), []
+    for row in found:
+        if row["href"] in seen:
+            continue
+        seen.add(row["href"])
+        out_rows.append(row)
+        if len(out_rows) >= limit:
+            break
+    return out_rows
+
+
+def write_report_with_history(out: Path, html: str, when=None) -> Path | None:
+    """Write index (or --out) and a dated sibling report-YYYYMMDD.html. Returns the dated path."""
+    when = when or datetime.now()
+    out = Path(out)
+    _atomic_write(out, html)
+    dated = out.parent / dated_report_name(when)
+    if dated.resolve() != out.resolve():
+        _atomic_write(dated, html)
+        return dated
+    return None
+
+
+# ---------------------------------------------------------------- HTML --------------------
 CSS = """body{font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;background:#f4f6f9;color:#1d2430}
 main{max-width:980px;margin:0 auto;padding:18px}h1{font-size:22px;margin:0 0 4px}.sub{color:#5b6576;margin-bottom:16px}
 section{background:#fff;border-radius:10px;box-shadow:0 1px 3px #0002;padding:14px 18px;margin-bottom:16px}
@@ -407,10 +453,14 @@ def _weekday_label(week, spid) -> str:
 def render(model) -> str:
     s, t, form = model["status"], model["tx"], model["form"]
     week = model.get("week_games")
+    hist = model.get("history") or []
     out = [f"<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
            f"<title>Fantasy hockey report</title><style>{CSS}</style></head><body><main>",
            f"<h1>Fantasy hockey report</h1><div class='sub'>{_e(model.get('team_label'))} &middot; generated {_e(model['generated'])}"
            f" &middot; read-only snapshot</div>"]
+    if hist:
+        links = " ".join(f"<a href='{_e(h['href'])}'>{_e(h['label'])}</a>" for h in hist)
+        out.append(f"<div class='hist muted'>Previous reports: {links}</div>")
     # 1. status
     label = {"ok": "OK", "fail": "FAIL", "stale": "STALE", "missing": "MISSING", "unparsed": "UNKNOWN"}[s["state"]]
     out.append(f"<section id='status'><h2>Daily lineup run</h2><div class='card {s['level']}'><div class='big'>{label}</div>"
@@ -585,18 +635,20 @@ def maybe_notify(model, notify_cmd="", dry_run=False) -> int:
     return run_notify_cmd(notify_cmd, event["title"], event["message"], dry_run=False)
 
 
-def build_model(snap, cfg, now=None) -> dict:
+def build_model(snap, cfg, now=None, history=None) -> dict:
     now = now or datetime.now()
     if now.tzinfo is None:
         generated = now.strftime("%Y-%m-%d %I:%M %p")
     else:
         generated = now.astimezone().strftime("%Y-%m-%d %I:%M %p %Z")
-    return {"generated": generated,
+    model = {"generated": generated,
             "team_label": snap["team"].get("name") or f"Team {snap['team']['id']}",
             "status": read_status(cfg["status_file"], cfg["log_dir"], now=now, stale_hours=cfg.get("stale_hours", 26)),
             "tx": transactions_ir(snap, cfg),
             "form": recent_form(snap, cfg, team_abbrevs(cfg["analysis_file"]) or {int(k): v for k, v in snap.get("abbrevs", {}).items()}),
-            "week_games": week_schedule(snap, cfg)}
+            "week_games": week_schedule(snap, cfg),
+            "history": history or []}
+    return model
 
 
 def wait_for_today(status_file, minutes):
@@ -639,9 +691,16 @@ def main(argv=None):
     snap = json.loads(Path(a.fixture).read_text(encoding="utf-8")) if a.fixture else fetch_snapshot(cfg)
     if a.save_snapshot:
         _atomic_write(Path(a.save_snapshot), json.dumps(snap))
-    model = build_model(snap, cfg)
+    now = datetime.now()
+    if a.fixture and snap.get("fetched"):
+        try:
+            now = datetime.fromisoformat(snap["fetched"])
+        except ValueError:
+            pass
     out = Path(a.out) if a.out else Path(cfg["report_out"])
-    _atomic_write(out, render(model))
+    model = build_model(snap, cfg, now=now, history=list_report_history(out, when=now))
+    html = render(model)
+    write_report_with_history(out, html, when=now)
     if a.json:
         _atomic_write(Path(a.json), json.dumps(model, indent=1))
     print(f"report: status={model['status']['state']} pending={len(model['tx']['pending'])} "

@@ -178,6 +178,9 @@ import the write helpers, and its HTTP wrapper has no method that can POST. Opti
 (wait for today's `LAST_STATUS` first), `--notify-cmd CMD` (run `CMD title message` when a human is needed),
 `--notify-dry-run` (print that title and message without running it).
 
+The page is written to `report_out` (default `data/report/index.html`) and also saved as a dated sibling
+`report-YYYYMMDD.html`. Links to recent dated copies appear at the top of the page.
+
 If `FH_REPORT_NOTIFY_CMD` or `--notify-cmd` is set, the report sends one alert when the last daily run is not OK
 (failed, missing, unparsed, or stale) or when a healthy player is sitting in an IR slot, and stays quiet otherwise.
 Leave the command unset if you do not want alerts. `scripts/report_after_daily.sh` forwards the environment variable

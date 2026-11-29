@@ -223,7 +223,6 @@ def test_cli_notify_dry_run_quiet_on_clean_fixture():
         assert out.exists()
 
 
-
 def test_week_schedule_counts_and_open_days():
     with tempfile.TemporaryDirectory() as t:
         week = R.week_schedule(snap(), cfg(t, OK_LINE))
@@ -234,6 +233,7 @@ def test_week_schedule_counts_and_open_days():
         assert by_name["Sample Center One"]["games_left"] == 3
         assert by_name["Sample Goalie Four"]["games_week"] == 2
         assert by_name["Sample Injured Six"]["ir"] is True
+        # IR player is not counted toward filling start slots
         day = {d["spid"]: d for d in week["days"]}
         assert day[43]["players_with_games"] == 5 and day[43]["unused_slots"] == 8 and day[43]["open"]
         assert day[44]["players_with_games"] == 0 and day[44]["open"]
@@ -252,7 +252,6 @@ def test_week_schedule_absent_without_pro_teams():
         assert "id='games'" not in html
 
 
-
 def test_report_history_links_and_dated_copy():
     with tempfile.TemporaryDirectory() as t:
         out = Path(t) / "index.html"
@@ -265,7 +264,49 @@ def test_report_history_links_and_dated_copy():
         R.write_report_with_history(out, R.render(model), when=NOW)
         assert out.exists() and (Path(t) / "report-20300108.html").exists()
         assert "report-20300107.html" in out.read_text()
+        # never deletes index.html; dated copy is a sibling
         assert "Fantasy hockey report" in (Path(t) / "report-20300108.html").read_text()
+
+
+def test_weekly_summary_sunday_only():
+    with tempfile.TemporaryDirectory() as t:
+        sun_line = ("2030-01-13 09:03:46 EST OK mode=run | HTTP 200 sp 48 | team 1: Sample Team | roster 6 | "
+                    "set: mode=run spids=48..194 ok=1 already=150 partial=0 planned=0 fail=0 | "
+                    "verify: mode=verify spids=48..194 ok=0 already=151 partial=0 planned=0 fail=0 | not-active: Sample Injured Six=INJURY_RESERVE")
+        c = cfg(t, sun_line)
+        c["season_start"] = "2029-11-27"  # scoring period 43 = 2030-01-08
+        logs = Path(c["log_dir"])
+        (logs / "daily_20300108.log").write_text("[43 2030-01-08] ok sit=[]\n[44 2030-01-09] already sit=[]\n")
+        (logs / "daily_20300110.log").write_text("[45 2030-01-10] ok sit=[]\n")
+        (logs / "goalie_check_20300108.log").write_text("swap: Sample Goalie Four G->BN, Other BN->G\n")
+        tue = R.build_model(snap(), c, now=NOW)
+        assert tue["weekly"] is None
+        sun = datetime(2030, 1, 13, 9, 30, 0)
+        model = R.build_model(snap(), c, now=sun)
+        w = model["weekly"]
+        assert w is not None and w["points"] == 12.5
+        assert w["lineup_days"] == 2 and w["lineup_periods"] == 2
+        assert w["goalie_swaps"] == 1
+        assert "Week 7" in w["message"] and "12.5 points" in w["message"]
+        assert "2 day(s)" in w["message"] and "Starting-goalie swaps: 1" in w["message"]
+        assert "No alerts" in w["message"]
+        # maybe_notify sends the weekly message on Sunday even when IR is clean
+        helper = Path(t) / "n.py"
+        dest = Path(t) / "week.txt"
+        helper.write_text(
+            "import sys\nfrom pathlib import Path\n"
+            "Path(sys.argv[1]).write_text(sys.argv[2] + chr(10) + sys.argv[3] + chr(10))\n"
+        )
+        cmd = f"{sys.executable} {helper} {dest}"
+        assert R.maybe_notify(model, notify_cmd=cmd, dry_run=False) == 0
+        body = dest.read_text()
+        assert "Fantasy hockey: weekly summary" in body
+        assert "12.5 points" in body
+        # Tuesday stays quiet
+        dest2 = Path(t) / "tue.txt"
+        cmd2 = f"{sys.executable} {helper} {dest2}"
+        assert R.maybe_notify(tue, notify_cmd=cmd2, dry_run=False) == 0
+        assert not dest2.exists()
 
 
 def main():

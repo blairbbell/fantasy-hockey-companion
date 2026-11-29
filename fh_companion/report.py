@@ -418,6 +418,64 @@ def write_report_with_history(out: Path, html: str, when=None) -> Path | None:
     return None
 
 
+_MOVE_OK = re.compile(r"\[(\d+) \d{4}-\d{2}-\d{2}\] ok(?:\s|$)")
+_GOALIE_SWAP = re.compile(r"swap:")
+
+
+def weekly_summary(snap, cfg, model, now=None) -> dict | None:
+    """Short Sunday recap: week points, lineup writes, goalie swaps, and any current alerts."""
+    now = now or datetime.now()
+    if now.weekday() != 6:
+        return None
+    cur = snap.get("currentMatchupPeriod")
+    periods = [int(x) for x in (snap.get("matchupPeriods", {}).get(str(cur), []) or [])]
+    pts_map = (snap.get("team") or {}).get("pointsByScoringPeriod") or {}
+    points = 0.0
+    scored = 0
+    for d in periods:
+        if str(d) in pts_map or d in pts_map:
+            try:
+                points += float(pts_map.get(str(d), pts_map.get(d) or 0) or 0)
+                scored += 1
+            except (TypeError, ValueError):
+                pass
+    start = _season_start(cfg)
+    dates = []
+    for d in periods:
+        dates.append(start + timedelta(days=int(d) - 1))
+    log_dir = Path(cfg.get("log_dir") or ".")
+    days_with_writes = 0
+    periods_ok = 0
+    goalie_swaps = 0
+    for dt in dates:
+        daily = log_dir / f"daily_{dt.strftime('%Y%m%d')}.log"
+        if daily.is_file():
+            text = daily.read_text(encoding="utf-8", errors="replace")
+            found = _MOVE_OK.findall(text)
+            if found:
+                days_with_writes += 1
+                periods_ok += len(found)
+        goalie = log_dir / f"goalie_check_{dt.strftime('%Y%m%d')}.log"
+        if goalie.is_file():
+            gtext = goalie.read_text(encoding="utf-8", errors="replace")
+            goalie_swaps += len(_GOALIE_SWAP.findall(gtext))
+    pts_txt = f"{points:.1f} points so far" if scored else "points not available yet"
+    week_txt = f"Week {cur}" if cur is not None else "This matchup week"
+    moves_txt = (f"Lineup changes landed on {days_with_writes} day(s) "
+                 f"({periods_ok} scoring period(s) written)."
+                 if days_with_writes else "No lineup writes recorded in this week's daily logs.")
+    swap_txt = f" Starting-goalie swaps: {goalie_swaps}." if goalie_swaps else ""
+    alerts = alert_events(model) if model else []
+    if alerts:
+        alert_txt = " Alerts: " + " ".join(a["message"] for a in alerts)
+    else:
+        alert_txt = " No alerts."
+    message = f"{week_txt}: {pts_txt}. {moves_txt}{swap_txt}{alert_txt}"
+    return {"matchup": cur, "points": points, "scored_periods": scored,
+            "lineup_days": days_with_writes, "lineup_periods": periods_ok,
+            "goalie_swaps": goalie_swaps, "message": message}
+
+
 # ---------------------------------------------------------------- HTML --------------------
 CSS = """body{font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;background:#f4f6f9;color:#1d2430}
 main{max-width:980px;margin:0 auto;padding:18px}h1{font-size:22px;margin:0 0 4px}.sub{color:#5b6576;margin-bottom:16px}
@@ -622,8 +680,14 @@ def run_notify_cmd(cmd, title, message, dry_run=False) -> int:
 
 
 def maybe_notify(model, notify_cmd="", dry_run=False) -> int:
-    """Send at most one alert when a human is needed. Quiet when the run is OK and IR is clean."""
+    """Send at most one message. On Sunday a weekly summary is sent (alerts appended).
+    Other days: quiet when the run is OK and IR is clean."""
+    weekly = model.get("weekly")
     event = alert_event(model)
+    if weekly:
+        title = "Fantasy hockey: weekly summary"
+        message = weekly["message"]
+        return run_notify_cmd(notify_cmd, title, message, dry_run=dry_run) if (notify_cmd or dry_run) else 0
     if event is None:
         if dry_run:
             print("notify: none")
@@ -648,6 +712,7 @@ def build_model(snap, cfg, now=None, history=None) -> dict:
             "form": recent_form(snap, cfg, team_abbrevs(cfg["analysis_file"]) or {int(k): v for k, v in snap.get("abbrevs", {}).items()}),
             "week_games": week_schedule(snap, cfg),
             "history": history or []}
+    model["weekly"] = weekly_summary(snap, cfg, model, now=now)
     return model
 
 

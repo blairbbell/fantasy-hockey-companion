@@ -171,6 +171,11 @@ Logs go to `data/logs/goalie_check_YYYYMMDD.log`.
 4. **Recent form**: last-7 and last-15 day points per game (league scoring, same conventions as `analyze`) next to
    ESPN's projected points per game, with a trend column.
 
+The page is written to `report_out` (default `data/report/index.html`) and also saved as a dated sibling
+`report-YYYYMMDD.html`. Links to recent dated copies appear at the top of the page. A separate daily purge
+(`scripts/purge_old_data.sh`) deletes dated report HTML older than 10 days (never `index.html`) and dated
+`pull_*.json` dumps older than 14 days (always keeps `pull_latest_raw.json`).
+
 It makes a few GET requests to ESPN's read API (`mStatus`/`mSettings`/`mRoster`/`mTeam`, `mTransactions2`,
 a player lookup for claim targets, and `proTeamSchedules_wl` for the weekly games section). The module does not
 import the write helpers, and its HTTP wrapper has no method that can POST. Options: `--out PATH`, `--json PATH`
@@ -178,15 +183,12 @@ import the write helpers, and its HTTP wrapper has no method that can POST. Opti
 (wait for today's `LAST_STATUS` first), `--notify-cmd CMD` (run `CMD title message` when a human is needed),
 `--notify-dry-run` (print that title and message without running it).
 
-The page is written to `report_out` (default `data/report/index.html`) and also saved as a dated sibling
-`report-YYYYMMDD.html`. Links to recent dated copies appear at the top of the page. A separate daily purge
-(`scripts/purge_old_data.sh`) deletes dated report HTML older than 10 days (never `index.html`) and dated
-`pull_*.json` dumps older than 14 days (always keeps `pull_latest_raw.json`).
-
 If `FH_REPORT_NOTIFY_CMD` or `--notify-cmd` is set, the report sends one alert when the last daily run is not OK
 (failed, missing, unparsed, or stale) or when a healthy player is sitting in an IR slot, and stays quiet otherwise.
-Leave the command unset if you do not want alerts. `scripts/report_after_daily.sh` forwards the environment variable
-and also alerts if the report process crashes or times out.
+On Sundays it also sends one short weekly summary (matchup-week points, lineup writes recorded in that week's
+logs, starting-goalie swaps, and any current alerts). Leave the command unset if you do not want alerts.
+`scripts/report_after_daily.sh` forwards the environment variable and also alerts if the report process crashes
+or times out.
 
 To refresh it after the daily run, add a separate cron line (it waits up to 40 minutes for that day's status, runs
 at low priority with a timeout, and never touches the lineup job):

@@ -93,6 +93,29 @@ def test_tie_keeps_incumbent():
     assert lo.assign(mv, {1: I(w=2.0), 2: I(w=2.0)}, {C: 1}, bench_n=2) == {1: C, 2: BN}
 
 
+def test_effective_value_disabled_and_missing_form():
+    assert lo.effective_value(3.0) == 3.0
+    assert lo.effective_value(3.0, None, 0.15) == 3.0
+    assert lo.effective_value(3.0, 5.0, 0) == 3.0
+    assert lo.effective_value(3.0, 5.0, None) == 3.0
+
+
+def test_effective_value_conservative_blend():
+    # 0.15 * 5 + 0.85 * 3 = 3.3
+    assert lo.effective_value(3.0, 5.0, 0.15) == 3.3
+    # weight 0.9 is clamped to 0.5 -> midpoint 4.0
+    assert lo.effective_value(3.0, 5.0, 0.9) == 4.0
+    assert lo.effective_value(3.0, 5.0, -1) == 3.0
+
+
+def test_form_blend_breaks_near_tie():
+    mv = [P(1, C, [C]), P(2, BN, [C])]
+    assert lo.assign(mv, {1: I(w=2.0), 2: I(w=1.95)}, {C: 1}, bench_n=2) == {1: C, 2: BN}
+    w1 = lo.effective_value(2.0, 1.5, 0.15)   # 1.925
+    w2 = lo.effective_value(1.95, 3.0, 0.15)  # 2.108
+    assert lo.assign(mv, {1: I(w=w1), 2: I(w=w2)}, {C: 1}, bench_n=2) == {1: BN, 2: C}
+
+
 def test_goalie_slot_rules():
     mv = [P(1, BN, [G]), P(2, BN, [C])]
     d = lo.assign(mv, {1: I(w=3), 2: I(w=1)}, {G: 1, C: 1}, bench_n=2)

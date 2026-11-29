@@ -111,7 +111,8 @@ Copy the examples:
 | `goalie_scoring` | League → Settings → Scoring | `config.json` |
 | `espn_s2`, `SWID` cookies | See below | `.env` (`ESPN_S2`, `ESPN_SWID`) **or** `espn_cookies.json` |
 
-Optional: `never_start` / `force_start` (lists of player full names), `season_start`, `data_dir`.
+Optional: `never_start` / `force_start` (lists of player full names), `season_start`, `data_dir`,
+`form_weight` / `form_days` (recent-form blend in lineup values; `0` disables).
 A broken `config.json` (invalid JSON or a value of the wrong type) fails with a clear error;
 unknown keys are ignored with a warning.
 

@@ -81,10 +81,12 @@ cp .env.example .env                    # optional; env vars override config.jso
 | `report_out` | Report only: output page (default `data/report/index.html`) |
 | `adds_limit` | Report only: adds per matchup week; `null` derives it from league settings (fallback 4) |
 | `stale_hours` | Report only: daily status older than this shows as stale (default 26) |
+| `form_weight` | Lineup only: blend of recent-form PPG into player value (`0` disables; `0.15` is a conservative nudge; capped at `0.5`) |
+| `form_days` | Lineup only: `7` uses ESPN's last-7 split; any larger value uses last-15 (default `14`) |
 
 Environment overrides: `FH_LEAGUE_ID`, `FH_TEAM_ID`, `FH_SEASON`, `FH_SEASON_START`, `FH_DATA_DIR`,
 `FH_CONFIG`, `ESPN_COOKIES_FILE`, `ESPN_S2`, `ESPN_SWID`, `FH_STATUS_FILE`, `FH_LOG_DIR`, `FH_REPORT_OUT`,
-`FH_REPORT_NOTIFY_CMD`, `FH_GOALIE_NOTIFY_CMD`.
+`FH_REPORT_NOTIFY_CMD`, `FH_GOALIE_NOTIFY_CMD`, `FH_FORM_WEIGHT`, `FH_FORM_DAYS`.
 Invalid JSON and mistyped values in `config.json` (or a bad env override) fail with a clear error;
 unknown keys are ignored with a warning.
 
@@ -194,8 +196,10 @@ The same actions work non-interactively: `--take NAME`, `--undo NAME`, `--next [
 ## How the lineup optimizer values players
 
 Each player's value per game blends ESPN's rest-of-season projection and last season's points per game, shrunk
-toward the current season's actual points per game as games accumulate. A player only gets value on days their NHL
-team plays. Players whose game has already started are left where they are.
+toward the current season's actual points per game as games accumulate. If `form_weight` is set above 0, that
+value is then nudged toward recent form (last-7 or last-15 day points per game under league scoring). A
+conservative weight such as `0.15` only tips close calls; the default `0` leaves values unchanged. A player
+only gets value on days their NHL team plays. Players whose game has already started are left where they are.
 
 ## License
 

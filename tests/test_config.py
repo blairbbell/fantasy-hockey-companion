@@ -118,6 +118,27 @@ def test_bad_env_type():
         raise AssertionError("expected ConfigError")
 
 
+def test_form_weight_and_days():
+    from tempfile import TemporaryDirectory
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _write(root / "config.json", json.dumps({"form_weight": 0.15, "form_days": 7}))
+        cfg = C.load(root=root, environ={})
+        assert cfg["form_weight"] == 0.15 and cfg["form_days"] == 7
+        _write(root / "config.json", json.dumps({"form_weight": 0.9}))
+        cfg = C.load(root=root, environ={})
+        assert cfg["form_weight"] == 0.5  # clamped
+        cfg = C.load(root=root, environ={"FH_FORM_WEIGHT": "0.2", "FH_FORM_DAYS": "14"})
+        assert cfg["form_weight"] == 0.2 and cfg["form_days"] == 14
+        _write(root / "config.json", json.dumps({"form_weight": -0.1}))
+        try:
+            C.load(root=root, environ={})
+        except C.ConfigError as e:
+            assert "form_weight" in str(e)
+        else:
+            raise AssertionError("expected ConfigError")
+
+
 def test_require_ids():
     cfg = {"league_id": 0, "team_id": 1}
     try:

@@ -5,6 +5,7 @@ Modes:  plan [from] [to]   (DEFAULT - read-only, prints moves)
         verify [spid,spid,...]     (default: latest..final)
 Slots: max-weight assignment over each player's full eligibleSlots (lineup_opt.py), so a multi-position bench
        player starts whenever shifting starters between slots makes room; an exchange audit proves optimality.
+       When config form_weight > 0, each player's value is nudged toward recent (last-7 or last-15) points per game.
 Rules: players with injuryStatus OUT / INJURY_RESERVE / SUSPENSION (or injured=True) are never put in active slots;
        names in config `never_start` are always benched (unless on IR); names in `force_start` are allowed to start
        even when ESPN still tags them injured.
@@ -13,8 +14,14 @@ Usage: python3 -m fh_companion.set_lineups [plan|run|verify] ...
 from datetime import date, timedelta, datetime
 import json, sys, time
 from .config import CFG
-from .espn_common import DATA, TEAM, STAT_SEASON, STAT_PROJ, STAT_LAST_YEAR, session, league, pro_schedule, post_tx
+from .espn_common import DATA, TEAM, STAT_SEASON, STAT_PROJ, STAT_LAST_YEAR, STAT_L7, session, league, pro_schedule, post_tx
 from . import lineup_opt  # pure slot optimizer + dual-eligibility shift audit
+
+# ESPN last-15 split is 02YYYY (espn_common already exposes last-7 as STAT_L7).
+STAT_L15 = f"02{CFG['season']}"
+FORM_WEIGHT = float(CFG.get("form_weight") or 0)
+FORM_DAYS = int(CFG.get("form_days") or 14)
+FORM_STAT = STAT_L7 if FORM_DAYS <= 7 else STAT_L15
 
 SLOTS = CFG["lineup_slots"]   # {slot id: count}; C=0 LW=1 RW=2 D=4 G=5 UTIL=6
 BENCH, IR, BENCH_N = 7, 8, CFG["bench_slots"]
@@ -42,7 +49,7 @@ def roster(s, spid):
         pl.append({"id": e["playerId"], "slot": e["lineupSlotId"], "name": p["fullName"], "elig": p.get("eligibleSlots") or [],
                    "pro": p.get("proTeamId"), "inj": p.get("injuryStatus"), "injured": bool(p.get("injured")),
                    "stats": [{"id": x["id"], "applied": x.get("appliedTotal"), "st": x.get("stats")} for x in (p.get("stats") or [])
-                             if x["id"] in (STAT_SEASON, STAT_PROJ, STAT_LAST_YEAR)]})
+                             if x["id"] in (STAT_SEASON, STAT_PROJ, STAT_LAST_YEAR, STAT_L7, STAT_L15)]})
     return {"latest": j["status"]["latestScoringPeriod"], "final": j["status"]["finalScoringPeriod"], "players": pl}
 
 def schedule(s):
@@ -69,7 +76,12 @@ def value(p):
     parts = [x for x in (proj, ly) if x]
     base = sum(parts)/len(parts) if parts else (cur or 0)
     if n and cur is not None: base = (base*20 + cur*n)/(20+n)
-    return round(base, 3), {"proj_pg": proj and round(proj,2), "ly_pg": ly and round(ly,2), "cur_pg": cur and round(cur,2), "gp": n}
+    form, fn = pg(FORM_STAT)
+    blended = lineup_opt.effective_value(base, form, FORM_WEIGHT)
+    return blended, {"proj_pg": proj and round(proj,2), "ly_pg": ly and round(ly,2),
+                     "cur_pg": cur and round(cur,2), "gp": n,
+                     "form_pg": form if form is None else round(form, 2), "form_gp": fn,
+                     "form_weight": FORM_WEIGHT}
 
 def league_slots(s):
     """Active lineup slot counts from your league's settings (fallback: config `lineup_slots` / `bench_slots`)."""
@@ -117,7 +129,11 @@ def main():
         log(f"{datetime.now().isoformat(timespec='seconds')} mode={mode} latest={latest} final={final}")
         for p in sorted(players0, key=lambda x: -vals[x["id"]]):
             flag = " NO-START" if ((unavailable(p) or p["name"] in NEVER_START) and p["name"] not in FORCE_START) and p["slot"] != IR else ""
-            log(f"  {SLOTNAME[p['slot']]:4s} {p['name']:22s} {sched.get(str(p['pro']),{}).get('abbrev')} inj={p['inj']} value={vals[p['id']]}{flag}")
+            formbit = ""
+            vi = vinfo.get(p["name"]) or {}
+            if FORM_WEIGHT > 0 and vi.get("form_pg") is not None:
+                formbit = f" form={vi['form_pg']}"
+            log(f"  {SLOTNAME[p['slot']]:4s} {p['name']:22s} {sched.get(str(p['pro']),{}).get('abbrev')} inj={p['inj']} value={vals[p['id']]}{formbit}{flag}")
     if mode == "verify":
         spids = [int(x) for x in sys.argv[2].split(",")] if len(sys.argv) > 2 else list(range(latest, final+1))
     else:

@@ -13,12 +13,34 @@ Cost ordering (strict): 1) total value of started players with games, 2) fewest 
 Players with no game that day are worth 0 and never displace a player with a game (game players are floored at
 GAME_FLOOR > 0). Locked players (game started) never move; "forced" players (unavailable / never-start) can only
 sit unless locked in place. IR slot entries are never passed in.
+
+Optional recent-form blend: `effective_value()` can nudge the per-player `w` toward last-7 or last-15 day
+points per game. A weight of 0 (the default) leaves values unchanged; a conservative weight such as 0.15 only
+tips close calls. The assignment itself still uses the (possibly blended) `w` already stored on each player.
 """
 BENCH = 7
 GOALIE_SLOT = 5
 BIG = 10**12
 SCALE = 100000        # value (3 dp) * SCALE dominates the per-player stay bonus of 1
 GAME_FLOOR = 0.01     # a player with a game always beats a player without one
+FORM_WEIGHT_MAX = 0.5  # form may nudge value; it never dominates the projection blend
+
+
+def effective_value(base, form_ppg=None, form_weight=0.0):
+    """Blend projected per-game value with recent-form PPG.
+
+    form_weight=0 (the default) leaves `base` unchanged. Weights are clamped to
+    [0, FORM_WEIGHT_MAX] so a conservative setting like 0.15 only nudges close calls.
+    Missing form data is ignored.
+    """
+    try:
+        w = float(form_weight or 0)
+    except (TypeError, ValueError):
+        w = 0.0
+    if w <= 0 or form_ppg is None:
+        return round(float(base or 0), 3)
+    w = min(max(w, 0.0), FORM_WEIGHT_MAX)
+    return round((1.0 - w) * float(base or 0) + w * float(form_ppg), 3)
 
 
 def hungarian(a):

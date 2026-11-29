@@ -37,9 +37,14 @@ DEFAULTS = {
     "report_out": "",           # output page (default data_dir/report/index.html)
     "adds_limit": None,         # adds per matchup week; None = derive from league settings (fallback 4)
     "stale_hours": 26,          # daily status older than this is shown as stale
+    # Lineup recent-form blend. 0 disables (default). 0.15 is a conservative nudge
+    # toward last-7 / last-15 day points per game under league scoring.
+    "form_weight": 0.0,
+    "form_days": 14,            # 7 uses ESPN last-7 split; any larger value uses last-15
 }
 
-INT_KEYS = {"league_id", "team_id", "season", "bench_slots", "stale_hours"}
+INT_KEYS = {"league_id", "team_id", "season", "bench_slots", "stale_hours", "form_days"}
+FLOAT_KEYS = {"form_weight"}
 STR_KEYS = {
     "season_start", "data_dir", "cookies_file", "status_file",
     "log_dir", "analysis_file", "report_out",
@@ -57,6 +62,8 @@ ENV_MAP = {
     "FH_STATUS_FILE": ("status_file", str),
     "FH_LOG_DIR": ("log_dir", str),
     "FH_REPORT_OUT": ("report_out", str),
+    "FH_FORM_WEIGHT": ("form_weight", float),
+    "FH_FORM_DAYS": ("form_days", int),
 }
 
 
@@ -95,6 +102,13 @@ def _coerce(key, value, path: str):
             return int(value)
         except (TypeError, ValueError) as e:
             raise ConfigError(f"{path}: adds_limit must be an integer or null, got {value!r}") from e
+    if key in FLOAT_KEYS:
+        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+            raise ConfigError(f"{path}: {key} must be a number, got {type(value).__name__}")
+        try:
+            return float(value)
+        except (TypeError, ValueError) as e:
+            raise ConfigError(f"{path}: {key} must be a number, got {value!r}") from e
     if key in STR_KEYS:
         if not isinstance(value, str):
             raise ConfigError(f"{path}: {key} must be a string")
@@ -156,6 +170,20 @@ def load(root: Path | None = None, environ: dict | None = None) -> dict:
         cfg["lineup_slots"] = {int(k): int(v) for k, v in cfg["lineup_slots"].items()}
     except (TypeError, ValueError) as e:
         raise ConfigError(f"lineup_slots must map slot ids to integer counts: {e}") from e
+    try:
+        fw = float(cfg.get("form_weight") or 0)
+    except (TypeError, ValueError) as e:
+        raise ConfigError(f"form_weight must be a number: {e}") from e
+    if fw < 0:
+        raise ConfigError("form_weight must be >= 0")
+    cfg["form_weight"] = min(fw, 0.5)
+    try:
+        fd = int(cfg.get("form_days") or 14)
+    except (TypeError, ValueError) as e:
+        raise ConfigError(f"form_days must be an integer: {e}") from e
+    if fd < 1:
+        raise ConfigError("form_days must be a positive integer")
+    cfg["form_days"] = fd
     return cfg
 
 

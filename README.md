@@ -166,14 +166,17 @@ Logs go to `data/logs/goalie_check_YYYYMMDD.log`.
    week, and IR players with their injury status. A red banner appears when a healthy (not OUT / INJURY_RESERVE /
    SUSPENSION) player sits in an IR slot, because ESPN blocks every add until that is fixed and the daily job never
    makes IR moves.
-3. **Recent form**: last-7 and last-15 day points per game (league scoring, same conventions as `analyze`) next to
+3. **Games left this week**: remaining games this matchup week for each rostered player, and days with unused start
+   slots (fewer players with a game than starting lineup slots). Useful when planning the week's adds.
+4. **Recent form**: last-7 and last-15 day points per game (league scoring, same conventions as `analyze`) next to
    ESPN's projected points per game, with a trend column.
 
-It makes three or four GET requests to ESPN's read API (`mStatus`/`mSettings`/`mRoster`/`mTeam`, `mTransactions2`,
-and a player lookup for claim targets). The module does not import the write helpers, and its HTTP wrapper has no
-method that can POST. Options: `--out PATH`, `--json PATH` (model as JSON), `--fixture snapshot.json` (render offline),
-`--save-snapshot PATH`, `--wait-for-today MIN` (wait for today's `LAST_STATUS` first), `--notify-cmd CMD` (run
-`CMD title message` when a human is needed), `--notify-dry-run` (print that title and message without running it).
+It makes a few GET requests to ESPN's read API (`mStatus`/`mSettings`/`mRoster`/`mTeam`, `mTransactions2`,
+a player lookup for claim targets, and `proTeamSchedules_wl` for the weekly games section). The module does not
+import the write helpers, and its HTTP wrapper has no method that can POST. Options: `--out PATH`, `--json PATH`
+(model as JSON), `--fixture snapshot.json` (render offline), `--save-snapshot PATH`, `--wait-for-today MIN`
+(wait for today's `LAST_STATUS` first), `--notify-cmd CMD` (run `CMD title message` when a human is needed),
+`--notify-dry-run` (print that title and message without running it).
 
 If `FH_REPORT_NOTIFY_CMD` or `--notify-cmd` is set, the report sends one alert when the last daily run is not OK
 (failed, missing, unparsed, or stale) or when a healthy player is sitting in an IR slot, and stays quiet otherwise.

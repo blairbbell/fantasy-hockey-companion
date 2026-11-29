@@ -4,7 +4,8 @@ Sections:
   1. Daily run status   - from LAST_STATUS (+ the latest daily_YYYYMMDD.log). Red when FAIL, missing or stale.
   2. Transactions & IR  - pending waiver claims, adds used/left this matchup week, IR players, and a warning
                           when a healthy player sits in an IR slot (ESPN then blocks every add).
-  3. Recent form        - last-7 / last-15 day points per game next to ESPN's projection per game.
+  3. Weekly games       - games left this matchup week per player, and days with unused start slots.
+  4. Recent form        - last-7 / last-15 day points per game next to ESPN's projection per game.
 
 READ-ONLY: this module never imports the write helpers and uses an HTTP session that refuses anything but GET.
 Usage:
@@ -25,7 +26,7 @@ import shlex
 import subprocess
 import sys
 import time
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from .config import CFG
@@ -80,7 +81,7 @@ def _cookies(cfg) -> dict:
 
 
 def fetch_snapshot(cfg) -> dict:
-    """Three or four read-only GETs. Returns a compact snapshot (no cookies, no member/owner data)."""
+    """A few read-only GETs. Returns a compact snapshot (no cookies, no member/owner data)."""
     if not cfg["league_id"] or not cfg["team_id"]:
         raise SystemExit("Set league_id and team_id in config.json (see README.md).")
     reads = f"https://lm-api-reads.fantasy.espn.com/apis/v3/games/fhl/seasons/{cfg['season']}"
@@ -109,6 +110,18 @@ def fetch_snapshot(cfg) -> dict:
                                          "injuryStatus": p.get("injuryStatus")}
     st = L.get("settings", {})
     cur = L["status"].get("currentMatchupPeriod")
+    counts = (st.get("rosterSettings") or {}).get("lineupSlotCounts") or {}
+    pro_teams = {}
+    try:
+        sched = s.get_json(reads, params={"view": "proTeamSchedules_wl"})
+        for pt in (sched.get("settings") or {}).get("proTeams") or []:
+            pro_teams[str(pt["id"])] = {
+                "abbrev": pt.get("abbrev"),
+                "games": {psp: [g.get("date") for g in gs]
+                          for psp, gs in (pt.get("proGamesByScoringPeriod") or {}).items()},
+            }
+    except Exception as e:  # noqa: BLE001 - weekly games section is optional
+        print(f"note: schedule lookup failed ({type(e).__name__}); weekly games section omitted", file=sys.stderr)
     entries = []
     for e in team["roster"]["entries"]:
         p = e["playerPoolEntry"]["player"]
@@ -125,9 +138,13 @@ def fetch_snapshot(cfg) -> dict:
         "acquisitionSettings": st.get("acquisitionSettings", {}),
         "team": {"id": team["id"], "name": team.get("name") or "",
                  "transactionCounter": team.get("transactionCounter", {}),
-                 "waiverRank": team.get("waiverRank"), "entries": entries},
+                 "waiverRank": team.get("waiverRank"),
+                 "pointsByScoringPeriod": team.get("pointsByScoringPeriod") or {},
+                 "entries": entries},
         "transactions": mine,
         "players": players,
+        "lineupSlotCounts": {int(k): int(v) for k, v in counts.items()} if counts else {},
+        "proTeams": pro_teams,
     }
 
 
@@ -292,7 +309,70 @@ def team_abbrevs(analysis_file) -> dict:
         return {}
 
 
-# ---------------------------------------------------------------- HTML --------------------
+# ---------------------------------------------------------------- section 4: week games --
+DEFAULT_START_SLOTS = {0: 2, 1: 2, 2: 2, 4: 4, 5: 2, 6: 1}
+
+
+def _season_start(cfg) -> date:
+    raw = cfg.get("season_start") or "2026-09-29"
+    try:
+        return date.fromisoformat(str(raw)[:10])
+    except ValueError:
+        return date(2026, 9, 29)
+
+
+def week_schedule(snap, cfg) -> dict | None:
+    """Per-player games remaining this matchup week, and days with unused start slots.
+
+    Returns None when the snapshot has no schedule (older fixtures, or the schedule GET failed).
+    """
+    pro = snap.get("proTeams") or {}
+    if not pro:
+        return None
+    cur = snap.get("currentMatchupPeriod")
+    periods = [int(x) for x in (snap.get("matchupPeriods", {}).get(str(cur), []) or [])]
+    if not periods:
+        return None
+    sp = snap.get("scoringPeriodId")
+    remaining = [d for d in periods if sp is None or int(d) >= int(sp)]
+    slots = snap.get("lineupSlotCounts") or cfg.get("lineup_slots") or DEFAULT_START_SLOTS
+    try:
+        slots = {int(k): int(v) for k, v in dict(slots).items() if int(k) not in (7, 8) and int(v) > 0}
+    except (TypeError, ValueError):
+        slots = dict(DEFAULT_START_SLOTS)
+    n_slots = sum(slots.values()) or sum(DEFAULT_START_SLOTS.values())
+    start = _season_start(cfg)
+    players = []
+    for e in snap["team"]["entries"]:
+        pl = e["player"]
+        pro_id = str(pl.get("proTeamId") or "")
+        games = (pro.get(pro_id) or {}).get("games") or {}
+        week_days = [d for d in periods if games.get(str(d))]
+        rem_days = [d for d in remaining if games.get(str(d))]
+        players.append({
+            "name": pl.get("fullName"),
+            "slot": SLOTNAME.get(e["lineupSlotId"], str(e["lineupSlotId"])),
+            "slot_id": e["lineupSlotId"],
+            "inj": _inj(e),
+            "ir": e["lineupSlotId"] == IR_SLOT,
+            "games_week": len(week_days),
+            "games_left": len(rem_days),
+            "days": week_days,
+            "days_left": rem_days,
+        })
+    days = []
+    for d in remaining:
+        with_game = [pl for pl in players if d in pl["days"] and not pl["ir"]]
+        unused = max(0, n_slots - len(with_game))
+        dt = start + timedelta(days=int(d) - 1)
+        days.append({"spid": d, "date": dt.isoformat(), "weekday": dt.strftime("%a"),
+                     "players_with_games": len(with_game), "start_slots": n_slots,
+                     "unused_slots": unused, "open": unused > 0})
+    players.sort(key=lambda r: (SLOT_ORDER.index(r["slot_id"]) if r["slot_id"] in SLOT_ORDER else 99, r["name"] or ""))
+    return {"matchup": cur, "periods": periods, "remaining": remaining, "start_slots": n_slots,
+            "players": players, "days": days, "open_days": [x for x in days if x["open"]]}
+
+
 CSS = """body{font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;background:#f4f6f9;color:#1d2430}
 main{max-width:980px;margin:0 auto;padding:18px}h1{font-size:22px;margin:0 0 4px}.sub{color:#5b6576;margin-bottom:16px}
 section{background:#fff;border-radius:10px;box-shadow:0 1px 3px #0002;padding:14px 18px;margin-bottom:16px}
@@ -303,7 +383,9 @@ table{border-collapse:collapse;width:100%;font-size:14px}th,td{padding:5px 7px;b
 th{background:#f0f2f6;font-weight:600}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}.up{color:#1f7a3f;font-weight:600}.dn{color:#b42318;font-weight:600}
 .muted{color:#6b7280}.pill{display:inline-block;padding:1px 8px;border-radius:10px;background:#eef1f5;font-size:12px}
 .pill.inj{background:#fde2e1;color:#8a1c14}details pre{white-space:pre-wrap;font-size:12px;background:#f6f7f9;padding:8px;border-radius:6px}
-.kv{display:grid;grid-template-columns:max-content 1fr;gap:2px 14px;margin-top:8px}"""
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:2px 14px;margin-top:8px}
+.hist{font-size:13px;margin:8px 0 0}.hist a{margin-right:12px}
+tr.open td{background:#fff6e0}"""
 
 
 def _e(x):
@@ -314,8 +396,17 @@ def _num(x):
     return "&ndash;" if x is None else f"{x:.2f}"
 
 
+
+def _weekday_label(week, spid) -> str:
+    for d in week.get("days") or []:
+        if d["spid"] == spid:
+            return d["weekday"]
+    return str(spid)
+
+
 def render(model) -> str:
     s, t, form = model["status"], model["tx"], model["form"]
+    week = model.get("week_games")
     out = [f"<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
            f"<title>Fantasy hockey report</title><style>{CSS}</style></head><body><main>",
            f"<h1>Fantasy hockey report</h1><div class='sub'>{_e(model.get('team_label'))} &middot; generated {_e(model['generated'])}"
@@ -371,7 +462,33 @@ def render(model) -> str:
     else:
         out.append("<p class='muted'>IR slots are empty.</p>")
     out.append("</section>")
-    # 3. form
+    # 3. weekly games
+    if week:
+        out.append(f"<section id='games'><h2>Games left this week</h2><p class='muted'>Matchup week {_e(week.get('matchup'))}. "
+                   f"Remaining games from today on, plus days where fewer players have a game than start slots "
+                   f"({week['start_slots']} slots).</p>")
+        if week["open_days"]:
+            labels = ", ".join(f"{d['weekday']} {d['date'][5:]} ({d['unused_slots']} open)" for d in week["open_days"])
+            out.append(f"<div class='card warn'><span class='big'>{len(week['open_days'])} day(s)</span> with unused start slots: {_e(labels)}</div>")
+        else:
+            out.append("<div class='card good'>No remaining day this week has unused start slots.</div>")
+        out.append("<table><tr><th>Day</th><th>Date</th><th class=n>Players with a game</th><th class=n>Start slots</th>"
+                   "<th class=n>Unused</th></tr>")
+        for d in week["days"]:
+            cls = " class='open'" if d["open"] else ""
+            out.append(f"<tr{cls}><td>{_e(d['weekday'])}</td><td>{_e(d['date'])}</td>"
+                       f"<td class=n>{d['players_with_games']}</td><td class=n>{d['start_slots']}</td>"
+                       f"<td class=n>{d['unused_slots']}</td></tr>")
+        out.append("</table><h3>Per player</h3><table><tr><th>Slot</th><th>Player</th>"
+                   "<th class=n>Games this week</th><th class=n>Games left</th><th>Remaining days</th></tr>")
+        for r in week["players"]:
+            inj = "" if r["inj"] == "ACTIVE" else f" <span class='pill inj'>{_e(r['inj'])}</span>"
+            days = ", ".join(_weekday_label(week, d) for d in r["days_left"]) or "—"
+            out.append(f"<tr><td>{_e(r['slot'])}</td><td>{_e(r['name'])}{inj}</td>"
+                       f"<td class=n>{r['games_week']}</td><td class=n>{r['games_left']}</td>"
+                       f"<td>{_e(days)}</td></tr>")
+        out.append("</table></section>")
+    # 4. form
     out.append("<section id='form'><h2>Recent form vs ESPN projection</h2><p class='muted'>Points per game under league scoring. "
                "Trend = last-15 PPG minus ESPN projected PPG.</p><table><tr><th>Slot</th><th>Player</th><th>Pos</th><th>Team</th>"
                "<th class=n>L7 GP</th><th class=n>L7 PPG</th><th class=n>L15 GP</th><th class=n>L15 PPG</th><th class=n>Season PPG</th>"
@@ -470,11 +587,16 @@ def maybe_notify(model, notify_cmd="", dry_run=False) -> int:
 
 def build_model(snap, cfg, now=None) -> dict:
     now = now or datetime.now()
-    return {"generated": now.astimezone().strftime("%Y-%m-%d %I:%M %p %Z"),
+    if now.tzinfo is None:
+        generated = now.strftime("%Y-%m-%d %I:%M %p")
+    else:
+        generated = now.astimezone().strftime("%Y-%m-%d %I:%M %p %Z")
+    return {"generated": generated,
             "team_label": snap["team"].get("name") or f"Team {snap['team']['id']}",
             "status": read_status(cfg["status_file"], cfg["log_dir"], now=now, stale_hours=cfg.get("stale_hours", 26)),
             "tx": transactions_ir(snap, cfg),
-            "form": recent_form(snap, cfg, team_abbrevs(cfg["analysis_file"]) or {int(k): v for k, v in snap.get("abbrevs", {}).items()})}
+            "form": recent_form(snap, cfg, team_abbrevs(cfg["analysis_file"]) or {int(k): v for k, v in snap.get("abbrevs", {}).items()}),
+            "week_games": week_schedule(snap, cfg)}
 
 
 def wait_for_today(status_file, minutes):

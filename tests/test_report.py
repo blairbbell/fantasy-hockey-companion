@@ -122,7 +122,7 @@ def test_render_has_all_sections_and_escapes():
         s = snap()
         s["team"]["entries"][0]["player"]["fullName"] = "<script>x</script>"
         html = R.render(R.build_model(s, cfg(t, OK_LINE), now=NOW))
-        for sid in ("id='status'", "id='transactions'", "id='form'"):
+        for sid in ("id='status'", "id='transactions'", "id='games'", "id='form'"):
             assert sid in html
         assert "<script>" not in html and "&lt;script&gt;" in html
 
@@ -217,6 +217,35 @@ def test_cli_notify_dry_run_quiet_on_clean_fixture():
         out = Path(t) / "index.html"
         assert R.main(["--fixture", str(FIX), "--out", str(out), "--notify-dry-run"]) == 0
         assert out.exists()
+
+
+
+def test_week_schedule_counts_and_open_days():
+    with tempfile.TemporaryDirectory() as t:
+        week = R.week_schedule(snap(), cfg(t, OK_LINE))
+        assert week is not None and week["start_slots"] == 13 and week["matchup"] == 7
+        assert week["remaining"] == [43, 44, 45, 46, 47, 48, 49]
+        by_name = {r["name"]: r for r in week["players"]}
+        assert by_name["Sample Center One"]["games_week"] == 3
+        assert by_name["Sample Center One"]["games_left"] == 3
+        assert by_name["Sample Goalie Four"]["games_week"] == 2
+        assert by_name["Sample Injured Six"]["ir"] is True
+        day = {d["spid"]: d for d in week["days"]}
+        assert day[43]["players_with_games"] == 5 and day[43]["unused_slots"] == 8 and day[43]["open"]
+        assert day[44]["players_with_games"] == 0 and day[44]["open"]
+        assert day[46]["players_with_games"] == 1
+        assert len(week["open_days"]) == 7
+        html = R.render(R.build_model(snap(), cfg(t, OK_LINE), now=NOW))
+        assert "id='games'" in html and "unused start slots" in html and "Games left this week" in html
+
+
+def test_week_schedule_absent_without_pro_teams():
+    s = snap()
+    s.pop("proTeams")
+    assert R.week_schedule(s, {}) is None
+    with tempfile.TemporaryDirectory() as t:
+        html = R.render(R.build_model(s, cfg(t, OK_LINE), now=NOW))
+        assert "id='games'" not in html
 
 
 def main():

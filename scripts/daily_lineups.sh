@@ -63,4 +63,9 @@ except Exception: print("?")
 PY
 )
 status "OK mode=$MODE | $PULL | set: $SET | verify: $VER | not-active: ${INJ:-none}"
+# One-shot starting-goalie checks an hour before each rostered goalie's game (no new cron line).
+if [ "$MODE" = "run" ]; then
+  echo "--- $(ts) schedule starting-goalie checks" >> "$LOG"
+  "$APP/scripts/schedule_goalie_checks.sh" --arm >> "$LOG" 2>&1 || echo "--- $(ts) goalie check schedule failed (lineups already set)" >> "$LOG"
+fi
 exit 0

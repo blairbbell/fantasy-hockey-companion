@@ -14,6 +14,10 @@ with Python 3 (a Raspberry Pi works well) and:
 - **Writes lineup moves only.** Every write goes through a guard that refuses anything other than a lineup-slot
   move between players already on your roster: no adds, drops, waiver claims, trades, or IR moves.
 - Includes a **daily cron script** with locking, logs and a one-line status file, plus an offline **draft-day helper**.
+- After a live daily run, **schedules a starting-goalie check** an hour before each of your goalies' games that day
+  (one-shot timers, not a new cron line). The check uses the NHL public API and Daily Faceoff confirmed starters
+  and, lineup-only, swaps a non-starting goalie out of a G slot for a confirmed starter. It stays quiet unless it
+  made a swap or a rostered goalie's start is still unconfirmed.
 - Writes a **read-only HTML report** (`python -m fh_companion.report`): daily-run status, pending waiver claims,
   adds left this week, IR health, and each player's recent form next to ESPN's projection.
 
@@ -80,7 +84,7 @@ cp .env.example .env                    # optional; env vars override config.jso
 
 Environment overrides: `FH_LEAGUE_ID`, `FH_TEAM_ID`, `FH_SEASON`, `FH_SEASON_START`, `FH_DATA_DIR`,
 `FH_CONFIG`, `ESPN_COOKIES_FILE`, `ESPN_S2`, `ESPN_SWID`, `FH_STATUS_FILE`, `FH_LOG_DIR`, `FH_REPORT_OUT`,
-`FH_REPORT_NOTIFY_CMD`.
+`FH_REPORT_NOTIFY_CMD`, `FH_GOALIE_NOTIFY_CMD`.
 Invalid JSON and mistyped values in `config.json` (or a bad env override) fail with a clear error;
 unknown keys are ignored with a warning.
 
@@ -129,6 +133,25 @@ scripts/daily_lineups.sh run      # live
 
 Logs go to `data/logs/daily_YYYYMMDD.log` (30 days kept). `data/logs/LAST_STATUS` holds a one-line status:
 `OK`, `FAIL AUTH`, `FAIL GUARD` or `FAIL`.
+
+A successful `run` also arms one-shot checks (`python -m fh_companion.goalie_check schedule --arm`) for each
+distinct start time of a rostered goalie's game today, 60 minutes before puck drop. On Linux with systemd
+user lingering, those are `systemd-run --user` timers (`fh-goalie-check-YYYYMMDD-HHMM`). Elsewhere the schedule
+command still prints the times so you can hook them yourself. When a check fires it looks up confirmed starters
+from the NHL gamecenter boxscore (when posted) and from [Daily Faceoff starting goalies](https://www.dailyfaceoff.com/starting-goalies)
+(only a **Confirmed** listing counts; a projected name is treated as unconfirmed), then makes lineup-only G-slot
+swaps if a confirmed starter is on the bench and a non-starter (or unconfirmed goalie) is in a G slot that is
+not yet locked. It never benches a goalie whose game has already started, and it never posts adds, drops, or IR
+moves. `FH_GOALIE_NOTIFY_CMD` (same shape as `FH_REPORT_NOTIFY_CMD`) is run only when a swap was made or a
+rostered goalie's start is still unconfirmed at check time. Preview with:
+
+```bash
+python -m fh_companion.goalie_check schedule --dry-run --date YYYY-MM-DD
+python -m fh_companion.goalie_check check --dry-run --date YYYY-MM-DD
+scripts/schedule_goalie_checks.sh --dry-run
+```
+
+Logs go to `data/logs/goalie_check_YYYYMMDD.log`.
 
 ### Report page (read-only)
 

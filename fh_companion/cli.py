@@ -15,6 +15,7 @@ COMMANDS = {
     "analyze": "Score roster and free agents; write analysis.json, roster.csv, fa.csv",
     "set_lineups": "Plan or apply rest-of-season lineup moves (lineup slots only)",
     "daily": "Cross-platform daily runner: pull -> analyze -> set_lineups -> verify",
+    "goalie_check": "Schedule or run a starting-goalie check (lineup slots only)",
     "report": "Write the read-only HTML status report",
     "draft_helper": "Offline draft-day board (no ESPN login)",
 }

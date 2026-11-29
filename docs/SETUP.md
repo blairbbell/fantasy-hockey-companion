@@ -169,6 +169,12 @@ Register-ScheduledTask -TaskName "FantasyHockeyLineups" -Action $action -Trigger
 
 Start with the dry-run (`daily` without `run`) for a few days and read the log before going live.
 
+A live daily run also schedules a starting-goalie check 60 minutes before each of your goalies' games
+that day (see the README). On Linux this uses `systemd-run --user` one-shot timers, so enable lingering
+for the account that runs cron (`sudo loginctl enable-linger "$USER"`) if timers should fire when you
+are not logged in. Cron jobs must have `XDG_RUNTIME_DIR` set; `scripts/schedule_goalie_checks.sh` does
+that for you. Preview with `python -m fh_companion.goalie_check schedule --dry-run`.
+
 ---
 
 ## Troubleshooting

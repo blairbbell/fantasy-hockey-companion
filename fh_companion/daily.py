@@ -61,6 +61,19 @@ def main():
     step("analyze", "fh_companion.analyze")
     s = done(step(f"set_lineups {mode}", "fh_companion.set_lineups", mode), "set_lineups", mode == "run")
     v = done(step("verify", "fh_companion.set_lineups", "verify"), "verify", mode == "run")
+    if mode == "run":
+        write(f"--- {ts()} schedule starting-goalie checks")
+        try:
+            p = subprocess.run(
+                [sys.executable, "-m", "fh_companion.goalie_check", "schedule", "--arm"],
+                cwd=ROOT, capture_output=True, text=True, timeout=180,
+            )
+            out = ((p.stdout or "") + (p.stderr or "")).rstrip()
+            if out:
+                write(out)
+            write(f"--- {ts()} goalie_check schedule exit={p.returncode}")
+        except Exception as e:
+            write(f"--- {ts()} goalie_check schedule failed: {type(e).__name__}: {e}")
     status(f"OK mode={mode} | {pull} | set: {s} | verify: {v}", 0)
 
 

@@ -179,7 +179,9 @@ import the write helpers, and its HTTP wrapper has no method that can POST. Opti
 `--notify-dry-run` (print that title and message without running it).
 
 The page is written to `report_out` (default `data/report/index.html`) and also saved as a dated sibling
-`report-YYYYMMDD.html`. Links to recent dated copies appear at the top of the page.
+`report-YYYYMMDD.html`. Links to recent dated copies appear at the top of the page. A separate daily purge
+(`scripts/purge_old_data.sh`) deletes dated report HTML older than 10 days (never `index.html`) and dated
+`pull_*.json` dumps older than 14 days (always keeps `pull_latest_raw.json`).
 
 If `FH_REPORT_NOTIFY_CMD` or `--notify-cmd` is set, the report sends one alert when the last daily run is not OK
 (failed, missing, unparsed, or stale) or when a healthy player is sitting in an IR slot, and stays quiet otherwise.
@@ -192,6 +194,7 @@ at low priority with a timeout, and never touches the lineup job):
 ```bash
 # 20 9 * * * /path/to/fantasy-hockey-companion/scripts/report_after_daily.sh
 # optional: FH_REPORT_NOTIFY_CMD="your-notifier push"
+# 45 9 * * * /path/to/fantasy-hockey-companion/scripts/purge_old_data.sh
 ```
 
 Draft day (offline, no login): copy `examples/rankings.example.csv` to `rankings.csv`, fill in your rankings, then

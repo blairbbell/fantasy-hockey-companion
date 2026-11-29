@@ -176,6 +176,14 @@ for the account that runs cron (`sudo loginctl enable-linger "$USER"`) if timers
 are not logged in. Cron jobs must have `XDG_RUNTIME_DIR` set; `scripts/schedule_goalie_checks.sh` does
 that for you. Preview with `python -m fh_companion.goalie_check schedule --dry-run`.
 
+To drop dated report HTML older than 10 days (never `index.html`) and dated `pull_*.json`
+dumps older than 14 days (always keeps `pull_latest_raw.json`), add:
+
+```
+45 9 * * * /path/to/fantasy-hockey-companion/scripts/purge_old_data.sh
+```
+Preview with `scripts/purge_old_data.sh --dry-run`.
+
 ---
 
 ## Troubleshooting

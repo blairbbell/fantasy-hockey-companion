@@ -20,6 +20,7 @@ from .config import CFG
 from .espn_common import DATA, TEAM, STAT_SEASON, STAT_PROJ, STAT_LAST_YEAR, STAT_L7, session, league, pro_schedule, post_tx
 from . import lineup_opt  # pure slot optimizer + dual-eligibility shift audit
 from . import lineup_model as LM  # per-player value model
+from . import goalie_sources as GS  # web goalie-start sources
 MODEL = LM.config(CFG.get("lineup_model") or {})
 
 # ESPN last-15 split is 02YYYY (espn_common already exposes last-7 as STAT_L7).
@@ -102,12 +103,55 @@ def pool_means(players, cfg=None):
 def team_games_before(sched, pro, spid):
     return sum(1 for sp, gs in sched.get(str(pro), {}).get("games", {}).items() if int(sp) < spid and gs)
 
-def goalie_start_p(p, spid, sched, vinfo, cfg=None):
-    """Chance a goalie starts his team's game on spid (1.0 for skaters / when disabled)."""
+def goalie_prior_p(p, spid, sched, vinfo, cfg=None):
+    """Stats-only chance a goalie starts his team's game on spid (1.0 for skaters / when disabled)."""
     if not is_goalie(p): return 1.0
     i = vinfo.get(p["id"]) or {}
     b2b = bool(sched.get(str(p["pro"]), {}).get("games", {}).get(str(spid - 1)))
     return LM.goalie_start_prob(i.get("starts") or 0, team_games_before(sched, p["pro"], spid), b2b, cfg or MODEL)
+
+LATEST = None      # latest scoring period, set by main(); web start sources only cover LATEST and LATEST+1
+_WEB = {}          # spid -> fetch_day() result (this process)
+GS_CFG = GS.cfg()
+
+def web_reads(spid, ttl=None):
+    """Goalie-source reads for the scoring period's date (today / tomorrow only); {} when off or failing."""
+    if not MODEL.get("web_start_sources", True) or LATEST is None or spid not in (LATEST, LATEST + 1):
+        return {"reads": {}, "status": {}}
+    if spid not in _WEB:
+        try:
+            from zoneinfo import ZoneInfo
+            _WEB[spid] = GS.fetch_day(date.fromisoformat(spid_date(spid)), ZoneInfo("America/Detroit"),
+                                      cache_path=DATA / "logs" / "goalie_sources_cache.json", ttl=ttl, c=GS_CFG)
+        except Exception as e:  # never let a web source break the lineup run
+            _WEB[spid] = {"reads": {}, "status": {"all": f"failed: {type(e).__name__}: {e}"[:120]}}
+    return _WEB[spid]
+
+def goalie_start_p(p, spid, sched, vinfo, cfg=None, detail=None):
+    """Chance a goalie starts on spid: the stats prior blended with fresh web reads (see goalie_sources)."""
+    prior = goalie_prior_p(p, spid, sched, vinfo, cfg)
+    if not is_goalie(p): return prior
+    abbr = GS.GC.normalize_team((sched.get(str(p["pro"]), {}) or {}).get("abbrev"))
+    reads = web_reads(spid)["reads"].get(abbr) or []
+    q, lines, _ = GS.blend(p["name"], prior, reads, GS_CFG)
+    if detail is not None: detail.extend(lines)
+    return q if q is not None else prior
+
+def log_goalie_sources(players, sched, vbyid, spids):
+    """One line per goalie per day (per-source status + final probability) -> logs/goalie_sources_YYYYMMDD.log."""
+    lines = []
+    for spid in spids:
+        w = web_reads(spid)
+        if not w["status"] and not w["reads"] and (LATEST is None or spid not in (LATEST, LATEST + 1)): continue
+        lines.append(f"[{spid} {spid_date(spid)}] sources: " + ", ".join(f"{k}={v}" for k, v in w["status"].items()))
+        for p in players:
+            if not is_goalie(p) or p["slot"] == IR: continue
+            if not sched.get(str(p["pro"]), {}).get("games", {}).get(str(spid)): continue
+            d = []; fin = goalie_start_p(p, spid, sched, vbyid, detail=d)
+            lines.append("  " + GS.goalie_line(p["name"], sched.get(str(p["pro"]), {}).get("abbrev"), goalie_prior_p(p, spid, sched, vbyid), fin, d))
+    if lines:
+        for ln in lines: print(ln, flush=True)
+        GS.write_log(DATA / "logs" / f"goalie_sources_{datetime.now():%Y%m%d}.log", lines)
 
 def league_slots(s):
     """Active lineup slot counts from your league's settings (fallback: config `lineup_slots` / `bench_slots`)."""
@@ -150,6 +194,8 @@ def main():
     writes = mode in ("run", "repair")
     s = session()
     boot = roster(s, 0); latest, final = boot["latest"], boot["final"]
+    global LATEST
+    LATEST = latest
     sched = schedule(s)
     slots, bench_n = league_slots(s)
     players0 = roster(s, latest)["players"]
@@ -158,6 +204,7 @@ def main():
     for p in players0:
         vals[p["id"]], vinfo[p["name"]] = value(p, pm[is_goalie(p)]); vbyid[p["id"]] = vinfo[p["name"]]
     names = {p["id"]: p["name"] for p in players0}
+    if mode in ("plan", "run", "repair"): log_goalie_sources(players0, sched, vbyid, [latest, latest + 1])
     if mode == "run": LOG.write_text("", encoding="utf-8")
     if mode in ("plan", "run", "repair"):
         log(f"{datetime.now().isoformat(timespec='seconds')} mode={mode} latest={latest} final={final}")

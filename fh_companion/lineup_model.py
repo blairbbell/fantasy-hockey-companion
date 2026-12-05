@@ -41,6 +41,7 @@ DEFAULTS = {
     "low_gp_max": 3,
     "availability": True,
     "goalie_start_prob": True,
+    "web_start_sources": True,    # blend public web goalie-start sources (goalie_sources.py) into start odds
     "b2b_same_goalie": 0.25,      # chance one goalie starts both halves of a back-to-back
     "b2b_fraction": 0.2,          # share of a team's games that are back-to-back second halves
     "start_prior_games": 6,       # prior games (at a 50% share) for the start share

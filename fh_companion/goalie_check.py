@@ -59,6 +59,7 @@ ESPN_TO_NHL = {
     "VEG": "VGK", "VGS": "VGK",
 }
 
+LIKELY_MARGIN = 1.25  # a projected (unconfirmed) starter must beat the goalie he replaces by 25%
 STATUS_STARTING = "starting"
 STATUS_NOT_STARTING = "not_starting"
 STATUS_UNCONFIRMED = "unconfirmed"
@@ -329,7 +330,8 @@ class GoalieState:
     locked: bool = False
     unavailable: bool = False
     value: float | None = None      # per-start lineup value (set_lineups.value), when known
-    start_prob: float | None = None  # model chance of starting when unconfirmed
+    start_prob: float | None = None  # chance of starting when unconfirmed (stats prior blended with web sources)
+    web_likely: bool = False         # a web source projects him (not confirmed) as the starter
 
     @property
     def ev(self) -> float | None:
@@ -433,6 +435,11 @@ def plan_swaps(
     non_g = [g for g in goalies if g.slot != G_SLOT and g.slot != IR]
     evictable = [g for g in in_g if not g.locked and not (g.status == STATUS_STARTING and not g.unavailable)]
     candidates = [g for g in non_g if g.status == STATUS_STARTING and not g.unavailable and not g.locked]
+    # A bench goalie the web projects as the starter (e.g. the backup on a back-to-back) may also come in,
+    # but only when his expected points clearly beat the goalie he replaces (LIKELY_MARGIN).
+    likely = [g for g in non_g if g.web_likely and g.status == STATUS_UNCONFIRMED and not g.unavailable and not g.locked
+              and g.ev is not None]
+    candidates += likely
     use_ev = all(g.ev is not None for g in evictable + candidates) and bool(evictable + candidates)
     if use_ev:
         evictable.sort(key=lambda g: (g.ev, _evict_key(g)))
@@ -448,13 +455,16 @@ def plan_swaps(
         notes.append("no confirmed starter on the bench to swap in; leaving G slots unchanged")
     for i in range(n):
         out_p, in_p = evictable[i], candidates[i]
-        if use_ev and in_p.ev <= out_p.ev:
-            notes.append(f"keep {out_p.name} (expected {out_p.ev:.2f}) over {in_p.name} (confirmed, {in_p.ev:.2f})")
+        margin = LIKELY_MARGIN if in_p.status != STATUS_STARTING else 1.0
+        if use_ev and in_p.ev <= out_p.ev * margin:
+            notes.append(f"keep {out_p.name} (expected {out_p.ev:.2f}) over {in_p.name} "
+                         f"({'confirmed' if in_p.status == STATUS_STARTING else 'projected'}, {in_p.ev:.2f})")
             continue
         moves.append(Move(out_p.id, out_p.name, out_p.slot, BENCH))
         moves.append(Move(in_p.id, in_p.name, in_p.slot, G_SLOT))
         notify.append(
-            f"Start {in_p.name} ({in_p.team}, confirmed{f' via {in_p.source}' if in_p.source else ''}); "
+            f"Start {in_p.name} ({in_p.team}, "
+            f"{('confirmed' + (f' via {in_p.source}' if in_p.source else '')) if in_p.status == STATUS_STARTING else 'projected by web sources'}); "
             f"bench {out_p.name} ({out_p.team}, {out_p.status})"
         )
         notes.append(f"swap: {out_p.name} G->BN, {in_p.name} {SLOTNAME.get(in_p.slot, in_p.slot)}->G")
@@ -1012,6 +1022,7 @@ def run_check(args, log) -> int:
         starters = {}
     states = build_states(goalies, all_games, starters, now)
     _attach_values(sess, states, latest, log)
+    _attach_web(states, day, tz, log)
     plan = plan_swaps(states, g_slots=g_count, window_starts=window or None)
     for n in plan.notes:
         log("  " + n)
@@ -1095,12 +1106,43 @@ def _attach_values(sess, states: list[GoalieState], spid: int, log) -> None:
                 continue
             v, info = SL.value(p)
             g.value = v
-            g.start_prob = SL.goalie_start_p(p, spid, sched, {g.id: info})
+            g.start_prob = SL.goalie_prior_p(p, spid, sched, {g.id: info})
         log("goalie values: " + ", ".join(f"{g.name} v={g.value} p={g.start_prob} ev={g.ev if g.ev is None else round(g.ev, 2)}" for g in states))
     except Exception as e:  # noqa: BLE001
         for g in states:
             g.value = g.start_prob = None
         log(f"goalie values unavailable ({type(e).__name__}: {e}); using status-only swap rules")
+
+
+def _attach_web(states: list[GoalieState], day: date, tz: ZoneInfo, log) -> None:
+    """Refresh the public web goalie-start sources (no cache reuse) and fold them into each goalie's start
+    probability and status. Fails soft: on any error the existing statuses and probabilities stand."""
+    try:
+        from . import goalie_sources as GS
+        data = GS.fetch_day(day, tz, cache_path=_data_paths()[1] / "goalie_sources_cache.json", ttl=0, log=log)
+        lines = ["pre-game refresh sources: " + ", ".join(f"{k}={v}" for k, v in data["status"].items())]
+        for g in states:
+            if not g.game:
+                continue
+            reads = data["reads"].get(g.team) or []
+            prior = g.start_prob
+            p, detail, confirmed = GS.blend(g.name, prior, reads)
+            if p is not None and prior is not None:
+                g.start_prob = p
+            if confirmed and g.status == STATUS_UNCONFIRMED:
+                same = names_match(g.name, confirmed)
+                g.status = STATUS_STARTING if same else STATUS_NOT_STARTING
+                g.official_starter = confirmed
+                g.source = "web"
+            elif g.status == STATUS_UNCONFIRMED and p is not None and p >= 0.7 and any(
+                    r.status == GS.LIKELY and names_match(g.name, r.name) for r in reads):
+                g.web_likely = True
+            lines.append(GS.goalie_line(g.name, g.team, prior, p, detail) + f" -> status={g.status}{' web_likely' if g.web_likely else ''}")
+        for ln in lines:
+            log("goalie sources: " + ln)
+        GS.write_log(_data_paths()[1] / f"goalie_sources_{datetime.now().astimezone():%Y%m%d}.log", lines)
+    except Exception as e:  # noqa: BLE001
+        log(f"web goalie sources unavailable ({type(e).__name__}: {e}); using existing rules")
 
 
 def latest_spid_bootstrap(sess) -> int:

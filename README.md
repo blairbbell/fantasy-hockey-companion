@@ -162,6 +162,27 @@ scripts/schedule_goalie_checks.sh --dry-run
 
 Logs go to `data/logs/goalie_check_YYYYMMDD.log`.
 
+**Web goalie-start sources** (`fh_companion/goalie_sources.py`): the daily run and each goalie check also read
+public pages that name tomorrow's and today's starters (no logins, polite user-agent, 25 s timeout, a parsed-reads
+cache under `data/logs/`, and every source fails soft): the NHL game-center boxscore starter flag (confirmed only),
+Daily Faceoff starting goalies, and RotoWire's NHL lineups page. Each source gives a status per team:
+
+| Source says | Chance this goalie starts |
+|---|---|
+| he is confirmed | 0.97 |
+| he is likely / expected | 0.80 |
+| someone else is confirmed (backup, not starting) | 0.05 |
+| someone else is likely / expected | 0.15 |
+| unconfirmed / unknown | the stats prior (his share of team starts, back-to-back odds) stands |
+
+The reads are blended with the stats prior: confirmed reads weigh 8 (and outrank any projection), likely reads 1.5
+(scaled by a per-source reliability), two sources naming the same goalie get x1.4, and the prior weighs 1 (0.25 when
+something is confirmed). The lineup run multiplies a goalie's value by that chance. A pre-game check refreshes the
+sources with no cache reuse, treats a web confirmation like any other, and may also bring in a bench goalie the web
+projects as the starter (for example the backup on a back-to-back) if his expected points beat the goalie he
+replaces by 25%. Per-source reads and the final chance for each of your goalies are appended to
+`data/logs/goalie_sources_YYYYMMDD.log`. Set `lineup_model.web_start_sources` to `false` to turn the web sources off.
+
 The same step arms **skater scratch checks** (`python -m fh_companion.skater_check schedule --arm`): for each
 distinct start time of a game with one of your started skaters, 15 and 5 minutes before puck drop
 (`--lead-minutes`), as `fh-skater-check-YYYYMMDD-HHMM` timers. A check reads the NHL game roster

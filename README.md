@@ -161,6 +161,18 @@ scripts/schedule_goalie_checks.sh --dry-run
 
 Logs go to `data/logs/goalie_check_YYYYMMDD.log`.
 
+The same step arms **skater scratch checks** (`python -m fh_companion.skater_check schedule --arm`): for each
+distinct start time of a game with one of your started skaters, 15 and 5 minutes before puck drop
+(`--lead-minutes`), as `fh-skater-check-YYYYMMDD-HHMM` timers. A check reads the NHL game roster
+(gamecenter play-by-play `rosterSpots`, which is cut to the 20 dressed players roughly 5-20 minutes before
+puck drop) and
+re-reads ESPN injury status. If a started skater is not on a posted dressed list, or ESPN now lists him out, it
+benches him and starts the best eligible bench player who still has a game, shifting multi-position starters
+between slots when that makes room. Other starters stay in, goalies are left to the goalie check, locked
+players never move, and every write goes through the same lineup-only guard. `FH_GOALIE_NOTIFY_CMD` runs only when a
+swap was made or failed. Preview with `python -m fh_companion.skater_check check --dry-run --game-start ISO`.
+Logs go to `data/logs/skater_check_YYYYMMDD.log`.
+
 ### Report page (read-only)
 
 `python -m fh_companion.report` writes one self-contained HTML page (no JavaScript, no external assets) with:

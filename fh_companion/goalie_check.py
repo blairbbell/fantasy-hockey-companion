@@ -514,9 +514,12 @@ def group_check_times(
     return out
 
 
-def timer_unit_name(check_at: datetime, tz: ZoneInfo) -> str:
+GOALIE_PREFIX = "fh-goalie-check-"
+
+
+def timer_unit_name(check_at: datetime, tz: ZoneInfo, prefix: str = GOALIE_PREFIX) -> str:
     local = check_at.astimezone(tz)
-    return f"fh-goalie-check-{local.strftime('%Y%m%d-%H%M')}"
+    return f"{prefix}{local.strftime('%Y%m%d-%H%M')}"
 
 
 def calendar_spec(check_at: datetime, tz: ZoneInfo) -> str:
@@ -645,6 +648,8 @@ def arm_systemd_timers(
     dry_run: bool = True,
     log: Callable[[str], None] | None = None,
     workdir: str | None = None,
+    prefix: str = GOALIE_PREFIX,
+    what: str = "starting goalie check",
 ) -> list[str]:
     """Arm one-shot `systemd-run --user` timers. Returns unit names (or would-be names)."""
     def _log(msg: str) -> None:
@@ -658,14 +663,14 @@ def arm_systemd_timers(
             _log(f"skip {to_utc_iso(rec['game_start'])}: {rec['skipped']}")
             continue
         check_at = rec["check_at"]
-        unit = timer_unit_name(check_at, tz)
+        unit = timer_unit_name(check_at, tz, prefix)
         cal = calendar_spec(check_at, tz)
         start_iso = to_utc_iso(rec["game_start"])
         units.append(unit)
         cmd = [
             "systemd-run", "--user",
             f"--unit={unit}",
-            f"--description=Fantasy hockey starting goalie check {check_at.astimezone(tz).strftime('%Y-%m-%d %H:%M %Z')}",
+            f"--description=Fantasy hockey {what} {check_at.astimezone(tz).strftime('%Y-%m-%d %H:%M %Z')}",
             f"--on-calendar={cal}",
             "--timer-property=Persistent=true",
             "--timer-property=AccuracySec=30s",
@@ -692,13 +697,14 @@ def stop_goalie_timers(
     log: Callable[[str], None] | None = None,
     day: date | None = None,
     tz: ZoneInfo | None = None,
+    base: str = GOALIE_PREFIX,
 ) -> None:
-    """Stop leftover fh-goalie-check-* user timers for `day` only (do not clear later days)."""
+    """Stop leftover fh-goalie-check-* (or `base`*) user timers for `day` only (do not clear later days)."""
     _ensure_user_systemd_env()
-    prefix = "fh-goalie-check-"
+    prefix = base
     if day is not None:
-        prefix = f"fh-goalie-check-{day.strftime('%Y%m%d')}-"
-    p = subprocess.run(["systemctl", "--user", "list-units", "--all", "--no-legend", "fh-goalie-check-*"],
+        prefix = f"{base}{day.strftime('%Y%m%d')}-"
+    p = subprocess.run(["systemctl", "--user", "list-units", "--all", "--no-legend", f"{base}*"],
                        capture_output=True, text=True)
     if p.returncode != 0:
         return
@@ -715,10 +721,10 @@ def stop_goalie_timers(
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
 
-def list_goalie_timers() -> str:
+def list_goalie_timers(base: str = GOALIE_PREFIX) -> str:
     _ensure_user_systemd_env()
     p = subprocess.run(
-        ["systemctl", "--user", "list-timers", "--all", "--no-pager", "fh-goalie-check-*"],
+        ["systemctl", "--user", "list-timers", "--all", "--no-pager", f"{base}*"],
         capture_output=True, text=True,
     )
     return (p.stdout or p.stderr or "").strip()

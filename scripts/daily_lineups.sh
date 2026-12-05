@@ -1,6 +1,7 @@
 #!/bin/bash
 # daily_lineups.sh - daily lineup reset for your ESPN fantasy hockey team.
-# pull -> analyze -> set_lineups run -> set_lineups verify
+# pull -> analyze -> set_lineups run -> set_lineups verify [-> repair + re-verify]
+# Pre-game goalie and skater checks are armed on every live run, even if a step fails.
 # LINEUP MOVES ONLY: every ESPN write goes through espn_common.post_tx(), whose guard refuses
 # anything other than LINEUP slot moves of current roster players (no FA/waiver/add/drop/IR).
 # Usage: scripts/daily_lineups.sh run    (live: writes lineup changes)
@@ -19,6 +20,16 @@ status() { echo "$(ts) $*" > "$STATUS"; echo "$(ts) STATUS: $*" >> "$LOG"; }
 
 exec 9>"$LOGDIR/.daily.lock"
 if ! flock -n 9; then echo "$(ts) SKIP: previous run still holds lock" >> "$LOG"; exit 0; fi
+
+arm_checks() {  # runs on every exit of a live run, so a failed verify no longer skips the checks
+  local rc=$?
+  if [ "$MODE" = "run" ]; then
+    echo "--- $(ts) schedule pre-game goalie + skater checks (run exit=$rc)" >> "$LOG"
+    "$APP/scripts/schedule_goalie_checks.sh" --arm >> "$LOG" 2>&1 || echo "--- $(ts) pre-game check schedule failed (lineups already set)" >> "$LOG"
+  fi
+  exit $rc
+}
+trap arm_checks EXIT
 
 find "$LOGDIR" -maxdepth 1 -name 'daily_*.log' -mtime +30 -delete 2>/dev/null
 echo "===== $(ts) daily_lineups.sh mode=$MODE =====" >> "$LOG"
@@ -52,6 +63,16 @@ step "set_lineups $MODE" "$PY" -m fh_companion.set_lineups "$MODE"
 SET=$(done_counts)
 step verify  "$PY" -m fh_companion.set_lineups verify
 VER=$(done_counts)
+if [ "$MODE" = "run" ] && printf '%s' "$VER" | grep -qE 'fail=[1-9]|partial=[1-9]'; then
+  # ESPN can apply far-future lineup writes late, and reads can drop on a network blip: wait,
+  # re-set only the failed days, then verify those days again.
+  BAD=$("$PY" -c 'import json,sys;from fh_companion.config import CFG;print(",".join(str(e["spid"]) for e in json.load(open(CFG["data_dir"] / "lineup_verify_report.json"))["fail"]))' 2>/dev/null)
+  echo "--- $(ts) verify found $VER; repairing spids $BAD after ${FH_REPAIR_WAIT:-90}s" >> "$LOG"
+  sleep "${FH_REPAIR_WAIT:-90}"
+  step repair "$PY" -m fh_companion.set_lineups repair "$BAD"
+  step verify-repair "$PY" -m fh_companion.set_lineups verify "$BAD"
+  VER="$VER | repaired: $(done_counts)"
+fi
 if [ "$MODE" = "run" ]; then check_done verify; fi
 INJ=$("$PY" - <<'PY' 2>/dev/null
 import csv
@@ -63,9 +84,4 @@ except Exception: print("?")
 PY
 )
 status "OK mode=$MODE | $PULL | set: $SET | verify: $VER | not-active: ${INJ:-none}"
-# One-shot starting-goalie checks an hour before each rostered goalie's game (no new cron line).
-if [ "$MODE" = "run" ]; then
-  echo "--- $(ts) schedule starting-goalie checks" >> "$LOG"
-  "$APP/scripts/schedule_goalie_checks.sh" --arm >> "$LOG" 2>&1 || echo "--- $(ts) goalie check schedule failed (lineups already set)" >> "$LOG"
-fi
-exit 0
+exit 0  # arm_checks (EXIT trap) arms the one-shot goalie / skater checks

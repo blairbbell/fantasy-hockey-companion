@@ -137,7 +137,12 @@ scripts/daily_lineups.sh run      # live
 Logs go to `data/logs/daily_YYYYMMDD.log` (30 days kept). `data/logs/LAST_STATUS` holds a one-line status:
 `OK`, `FAIL AUTH`, `FAIL GUARD` or `FAIL`.
 
-A successful `run` also arms one-shot checks (`python -m fh_companion.goalie_check schedule --arm`) for each
+If `verify` still finds days that do not match (ESPN can apply far-future lineup writes a little late, and a
+network blip can drop a read), the run waits 90 seconds (`FH_REPAIR_WAIT`), re-sets only those days with
+`set_lineups repair SPID,SPID,...`, and verifies them again. Read-only ESPN requests retry on connection errors,
+timeouts and 5xx responses.
+
+Every `run` (even one that fails part-way) also arms one-shot checks (`python -m fh_companion.goalie_check schedule --arm`) for each
 distinct start time of a rostered goalie's game today, 60 minutes before puck drop. On Linux with systemd
 user lingering, those are `systemd-run --user` timers (`fh-goalie-check-YYYYMMDD-HHMM`). Elsewhere the schedule
 command still prints the times so you can hook them yourself. When a check fires it looks up confirmed starters

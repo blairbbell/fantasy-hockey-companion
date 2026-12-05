@@ -58,14 +58,26 @@ def session() -> requests.Session:
     return s
 
 
-def get(s, url, params=None, filt=None):
+GET_RETRIES = (5, 20, 60)  # seconds to wait before each retry of a read (network blips, 5xx)
+
+def get(s, url, params=None, filt=None, retries=GET_RETRIES, sleep=time.sleep):
+    """Read-only GET with retries on connection errors, timeouts and 5xx. 401/403 is never retried."""
     h = {"x-fantasy-filter": json.dumps(filt)} if filt else {}
-    r = s.get(url, params=params, headers=h, timeout=60)
-    if r.status_code in (401, 403):
-        print(EXPIRED_MSG.format(code=r.status_code), file=sys.stderr)
-        raise CookiesExpired(2)
-    r.raise_for_status()
-    return r.json()
+    for attempt in range(len(retries) + 1):
+        try:
+            r = s.get(url, params=params, headers=h, timeout=60)
+        except (requests.ConnectionError, requests.Timeout) as e:
+            if attempt >= len(retries): raise
+            print(f"GET retry {attempt + 1}/{len(retries)} after {type(e).__name__}", file=sys.stderr)
+            sleep(retries[attempt]); continue
+        if r.status_code in (401, 403):
+            print(EXPIRED_MSG.format(code=r.status_code), file=sys.stderr)
+            raise CookiesExpired(2)
+        if r.status_code >= 500 and attempt < len(retries):
+            print(f"GET retry {attempt + 1}/{len(retries)} after HTTP {r.status_code}", file=sys.stderr)
+            sleep(retries[attempt]); continue
+        r.raise_for_status()
+        return r.json()
 
 
 def league(s, views, **params):

@@ -41,6 +41,9 @@ DEFAULTS = {
     # toward last-7 / last-15 day points per game under league scoring.
     "form_weight": 0.0,
     "form_days": 14,            # 7 uses ESPN last-7 split; any larger value uses last-15
+    # Lineup value model overrides (see fh_companion/lineup_model.py DEFAULTS): blend weights,
+    # stale-projection cap, day-to-day / low-games multipliers, goalie start probability.
+    "lineup_model": {},
 }
 
 INT_KEYS = {"league_id", "team_id", "season", "bench_slots", "stale_hours", "form_days"}
@@ -50,7 +53,7 @@ STR_KEYS = {
     "log_dir", "analysis_file", "report_out",
 }
 LIST_KEYS = {"never_start", "force_start"}
-DICT_KEYS = {"lineup_slots", "goalie_scoring"}
+DICT_KEYS = {"lineup_slots", "goalie_scoring", "lineup_model"}
 
 ENV_MAP = {
     "FH_LEAGUE_ID": ("league_id", int),
@@ -184,6 +187,11 @@ def load(root: Path | None = None, environ: dict | None = None) -> dict:
     if fd < 1:
         raise ConfigError("form_days must be a positive integer")
     cfg["form_days"] = fd
+    from .lineup_model import config as _model_config
+    try:
+        _model_config(cfg.get("lineup_model") or {})
+    except (TypeError, ValueError) as e:
+        raise ConfigError(f"lineup_model: {e}") from e
     return cfg
 
 

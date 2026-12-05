@@ -23,5 +23,6 @@
   "adds_limit": null,
   "stale_hours": 26,
   "form_weight": 0,
-  "form_days": 14
+  "form_days": 14,
+  "lineup_model": {}
 }

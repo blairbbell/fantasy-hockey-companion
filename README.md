@@ -83,6 +83,7 @@ cp .env.example .env                    # optional; env vars override config.jso
 | `stale_hours` | Report only: daily status older than this shows as stale (default 26) |
 | `form_weight` | Lineup only: blend of recent-form PPG into player value (`0` disables; `0.15` is a conservative nudge; capped at `0.5`) |
 | `form_days` | Lineup only: `7` uses ESPN's last-7 split; any larger value uses last-15 (default `14`) |
+| `lineup_model` | Lineup only: overrides for the value model (see "How the lineup optimizer values players"); `{}` keeps the defaults |
 
 Environment overrides: `FH_LEAGUE_ID`, `FH_TEAM_ID`, `FH_SEASON`, `FH_SEASON_START`, `FH_DATA_DIR`,
 `FH_CONFIG`, `ESPN_COOKIES_FILE`, `ESPN_S2`, `ESPN_SWID`, `FH_STATUS_FILE`, `FH_LOG_DIR`, `FH_REPORT_OUT`,
@@ -211,6 +212,20 @@ toward the current season's actual points per game as games accumulate. If `form
 value is then nudged toward recent form (last-7 or last-15 day points per game under league scoring). A
 conservative weight such as `0.15` only tips close calls; the default `0` leaves values unchanged. A player
 only gets value on days their NHL team plays. Players whose game has already started are left where they are.
+
+`fh_companion/lineup_model.py` then adjusts that value (all keys can be overridden in `lineup_model`):
+
+- **Stale projections**: when ESPN's projection is more than `stale_proj_gap` (1.5) points per game away from
+  the player's last-15-day rate, its share of the blend is capped at `stale_proj_share` (10%).
+- **Availability**: day-to-day players count at `dtd_mult` (0.35) of their value; skaters with
+  `low_gp_max` (3) or fewer games in the last 15 days count at `low_gp_mult` (0.5); out / IR / suspended
+  players are worth 0 and are never started (names in `force_start` skip this).
+- **Goalie start probability**: a goalie's value on a given day is multiplied by his chance of starting,
+  from his share of his team's starts and whether that day is the second half of a back-to-back
+  (`b2b_same_goalie`, `b2b_fraction`). Set `goalie_start_prob` to `false` to start any goalie whose team plays.
+- **Blend weights**: `blend` is `legacy` (above) by default. `weighted` uses `weights` (season, last_year,
+  last7, last15, proj) instead, and `shrink_high` pulls values above the pool mean toward it. In backtests on
+  two weeks of league-wide data the weighted blend did not beat `legacy`, so it is opt-in.
 
 ## License
 

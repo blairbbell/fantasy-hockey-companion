@@ -328,6 +328,19 @@ class GoalieState:
     game: NhlGame | None = None
     locked: bool = False
     unavailable: bool = False
+    value: float | None = None      # per-start lineup value (set_lineups.value), when known
+    start_prob: float | None = None  # model chance of starting when unconfirmed
+
+    @property
+    def ev(self) -> float | None:
+        """Expected points today: 0 if not playing, value if confirmed, value x start_prob if unconfirmed."""
+        if self.value is None:
+            return None
+        if self.unavailable or self.status in (STATUS_NOT_STARTING, STATUS_NO_GAME):
+            return 0.0
+        if self.status == STATUS_STARTING:
+            return self.value
+        return self.value * (self.start_prob if self.start_prob is not None else 1.0)
 
     @property
     def game_start(self) -> datetime | None:
@@ -397,7 +410,9 @@ def plan_swaps(
 
     Never moves a locked player (game already started) or anyone in IR. Never benches a
     confirmed starter to make room. If no confirmed starter is available to come in, leave
-    the current G slots alone.
+    the current G slots alone. When values are known (GoalieState.value), an unconfirmed
+    goalie in a G slot is only benched if the confirmed starter's points beat his expected
+    points (value x start probability), and the lowest expected value is benched first.
     """
     notes: list[str] = []
     notify: list[str] = []
@@ -417,9 +432,14 @@ def plan_swaps(
     in_g = [g for g in goalies if g.slot == G_SLOT]
     non_g = [g for g in goalies if g.slot != G_SLOT and g.slot != IR]
     evictable = [g for g in in_g if not g.locked and not (g.status == STATUS_STARTING and not g.unavailable)]
-    evictable.sort(key=_evict_key)
     candidates = [g for g in non_g if g.status == STATUS_STARTING and not g.unavailable and not g.locked]
-    candidates.sort(key=lambda g: (g.name, g.id))
+    use_ev = all(g.ev is not None for g in evictable + candidates) and bool(evictable + candidates)
+    if use_ev:
+        evictable.sort(key=lambda g: (g.ev, _evict_key(g)))
+        candidates.sort(key=lambda g: (-g.ev, g.name, g.id))
+    else:
+        evictable.sort(key=_evict_key)
+        candidates.sort(key=lambda g: (g.name, g.id))
 
     # Only evict when a confirmed starter can take the slot (1-for-1).
     n = min(len(evictable), len(candidates), max(0, g_slots))
@@ -428,6 +448,9 @@ def plan_swaps(
         notes.append("no confirmed starter on the bench to swap in; leaving G slots unchanged")
     for i in range(n):
         out_p, in_p = evictable[i], candidates[i]
+        if use_ev and in_p.ev <= out_p.ev:
+            notes.append(f"keep {out_p.name} (expected {out_p.ev:.2f}) over {in_p.name} (confirmed, {in_p.ev:.2f})")
+            continue
         moves.append(Move(out_p.id, out_p.name, out_p.slot, BENCH))
         moves.append(Move(in_p.id, in_p.name, in_p.slot, G_SLOT))
         notify.append(
@@ -988,6 +1011,7 @@ def run_check(args, log) -> int:
         log(f"starter lookup failed: {e}")
         starters = {}
     states = build_states(goalies, all_games, starters, now)
+    _attach_values(sess, states, latest, log)
     plan = plan_swaps(states, g_slots=g_count, window_starts=window or None)
     for n in plan.notes:
         log("  " + n)
@@ -1057,6 +1081,26 @@ def run_check(args, log) -> int:
             title = "Fantasy hockey: starting goalie check"
             notify(title, " ".join(reasons), args.notify_cmd, dry_run=True, log=log)
     return 0
+
+
+def _attach_values(sess, states: list[GoalieState], spid: int, log) -> None:
+    """Fill value / start_prob from the lineup model (read-only). On any error keep the old rules."""
+    try:
+        from . import set_lineups as SL
+        players = {p["id"]: p for p in SL.roster(sess, spid)["players"]}
+        sched = SL.schedule(sess)
+        for g in states:
+            p = players.get(g.id)
+            if not p:
+                continue
+            v, info = SL.value(p)
+            g.value = v
+            g.start_prob = SL.goalie_start_p(p, spid, sched, {g.id: info})
+        log("goalie values: " + ", ".join(f"{g.name} v={g.value} p={g.start_prob} ev={g.ev if g.ev is None else round(g.ev, 2)}" for g in states))
+    except Exception as e:  # noqa: BLE001
+        for g in states:
+            g.value = g.start_prob = None
+        log(f"goalie values unavailable ({type(e).__name__}: {e}); using status-only swap rules")
 
 
 def latest_spid_bootstrap(sess) -> int:

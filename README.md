@@ -149,8 +149,9 @@ command still prints the times so you can hook them yourself. When a check fires
 from the NHL gamecenter boxscore (when posted) and from [Daily Faceoff starting goalies](https://www.dailyfaceoff.com/starting-goalies)
 (only a **Confirmed** listing counts; a projected name is treated as unconfirmed), then makes lineup-only G-slot
 swaps if a confirmed starter is on the bench and a non-starter (or unconfirmed goalie) is in a G slot that is
-not yet locked. It never benches a goalie whose game has already started, and it never posts adds, drops, or IR
-moves. `FH_GOALIE_NOTIFY_CMD` (same shape as `FH_REPORT_NOTIFY_CMD`) is run only when a swap was made or a
+not yet locked. When lineup values are available, an unconfirmed goalie in a G slot is benched only if the
+confirmed starter's points beat his expected points (value x start probability), lowest expected value first. It
+never benches a goalie whose game has already started, and it never posts adds, drops, or IR moves. `FH_GOALIE_NOTIFY_CMD` (same shape as `FH_REPORT_NOTIFY_CMD`) is run only when a swap was made or a
 rostered goalie's start is still unconfirmed at check time. Preview with:
 
 ```bash

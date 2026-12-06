@@ -12,6 +12,8 @@ value pipeline (each step configurable; see DEFAULTS):
   3. form       optional recent-form nudge (lineup_opt.effective_value, FORM_WEIGHT).
   4. shrink     values above the pool mean are pulled toward it by `shrink_high`.
   5. availability  multiplier from injury status / recent games (DTD, low games in last 15 days).
+  6. context    optional per-game multipliers (opponent, back-to-backs, line roles) from context_model.py,
+                applied per day in set_lineups.optimize when `opp_adjust` / `line_signal` are on.
 Goalies: `goalie_start_prob` turns a per-start value into an expected value for a given day from
 the goalie's share of team starts and whether that day is the second half of a back-to-back.
 
@@ -47,6 +49,13 @@ DEFAULTS = {
     "start_prior_games": 6,       # prior games (at a 50% share) for the start share
     "start_prob_min": 0.05,
     "start_prob_max": 0.97,
+    # 2026-12-05 context multipliers (context_model.py). Off unless the backtest turned them on.
+    "opp_adjust": False,          # opponent goals/shots allowed (for), back-to-backs
+    "opp_k_ga": 0.0, "opp_k_sa": 0.0, "opp_k_gf_goalie": 0.0, "opp_k_sf_goalie": 0.0,
+    "b2b_self": 0.0, "b2b_opp": 0.0,
+    "line_signal": False,         # PP1 / top-6 F / top-4 D role vs season share (Daily Faceoff lines)
+    "line_k_pp1": 0.0, "line_k_top": 0.0,
+    "ctx_mult_min": 0.8, "ctx_mult_max": 1.2,
 }
 
 

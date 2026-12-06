@@ -5,7 +5,8 @@ Modes:  plan [from] [to]   (DEFAULT - read-only, prints moves)
         verify [spid,spid,...]     (default: latest..final)
         repair spid,spid,...       (WRITES: like run, only for the listed periods; keeps the log)
 Value: lineup_model.py (blend, stale-projection cap, availability multiplier, goalie start probability);
-       tune it with the config `lineup_model` object (see README).
+       tune it with the config `lineup_model` object (see README). Optional per-day context multipliers
+       (context_model.py: opponent, back-to-backs, line roles) apply when `opp_adjust` / `line_signal` are on.
 Slots: max-weight assignment over each player's full eligibleSlots (lineup_opt.py), so a multi-position bench
        player starts whenever shifting starters between slots makes room; an exchange audit proves optimality.
        When config form_weight > 0, each player's value is nudged toward recent (last-7 or last-15) points per game.
@@ -22,6 +23,10 @@ from . import lineup_opt  # pure slot optimizer + dual-eligibility shift audit
 from . import lineup_model as LM  # per-player value model
 from . import goalie_sources as GS  # web goalie-start sources
 MODEL = LM.config(CFG.get("lineup_model") or {})
+try:
+    from . import context_model as CM  # opponent / back-to-back / line-role multipliers (off unless enabled)
+except Exception:  # noqa: BLE001 - context is optional
+    CM = None
 
 # ESPN last-15 split is 02YYYY (espn_common already exposes last-7 as STAT_L7).
 STAT_L15 = f"02{CFG['season']}"
@@ -61,7 +66,10 @@ def roster(s, spid):
 def schedule(s):
     j = pro_schedule(s); out = {}
     for t in j["settings"]["proTeams"]:
-        out[str(t["id"])] = {"abbrev": t["abbrev"], "games": {sp: [g["date"] for g in gs] for sp, gs in (t.get("proGamesByScoringPeriod") or {}).items()}}
+        gbs = t.get("proGamesByScoringPeriod") or {}
+        out[str(t["id"])] = {"abbrev": t["abbrev"], "games": {sp: [g["date"] for g in gs] for sp, gs in gbs.items()},
+                             "opps": {sp: [g.get("homeProTeamId") if g.get("awayProTeamId") == t["id"] else g.get("awayProTeamId") for g in gs]
+                                      for sp, gs in gbs.items()}}
     return out
 
 is_goalie = lineup_opt.is_goalie
@@ -153,6 +161,24 @@ def log_goalie_sources(players, sched, vbyid, spids):
         for ln in lines: print(ln, flush=True)
         GS.write_log(DATA / "logs" / f"goalie_sources_{datetime.now():%Y%m%d}.log", lines)
 
+CTX_FETCH = False  # the morning run/plan may fetch NHL stats + Daily Faceoff; pre-game checks use caches only
+_CTX = {"built": False, "obj": None}
+
+def context():
+    """LiveContext when lineup_model opp_adjust / line_signal is on (built once per process; None when off or failing)."""
+    if CM is None or not (MODEL.get("opp_adjust") or MODEL.get("line_signal")): return None
+    if not _CTX["built"]:
+        _CTX["built"] = True
+        try:
+            _CTX["obj"] = CM.LiveContext(MODEL, kit=DATA, fetch=CTX_FETCH, log=log, season_start=SEASON_START)
+        except Exception as e:  # noqa: BLE001 - never let context break a lineup
+            log(f"  context unavailable ({type(e).__name__}: {e}); multipliers off")
+    return _CTX["obj"]
+
+def ctx_mult(p, spid, sched):
+    c = context()
+    return c.mult(p, spid, sched, is_goalie(p)) if c is not None else 1.0
+
 def league_slots(s):
     """Active lineup slot counts from your league's settings (fallback: config `lineup_slots` / `bench_slots`)."""
     try:
@@ -178,7 +204,7 @@ def optimize(players, spid, sched, vals, now_ms, latest, slots=None, bench_n=BEN
         locked = (spid == latest and any(d <= now_ms + 60000 for d in games)) or p["id"] in freeze
         forced = ((p["name"] in NEVER_START or unavailable(p)) and p["name"] not in FORCE_START) or p["id"] in extra_forced
         w = vals.get(p["id"], 0.0) if has else 0.0
-        if has and vinfo is not None: w = round(w * goalie_start_p(p, spid, sched, vinfo), 3)
+        if has and vinfo is not None: w = round(w * goalie_start_p(p, spid, sched, vinfo) * ctx_mult(p, spid, sched), 3)
         if has and p["id"] in keep_active and not forced: w += 1000.0
         info[p["id"]] = dict(has=has, locked=locked, forced=forced, w=w)
     try:
@@ -194,8 +220,9 @@ def main():
     writes = mode in ("run", "repair")
     s = session()
     boot = roster(s, 0); latest, final = boot["latest"], boot["final"]
-    global LATEST
+    global LATEST, CTX_FETCH
     LATEST = latest
+    CTX_FETCH = mode in ("plan", "run", "repair")
     sched = schedule(s)
     slots, bench_n = league_slots(s)
     players0 = roster(s, latest)["players"]
@@ -216,6 +243,8 @@ def main():
                 formbit = f" form={vi['form_pg']}"
             if vi.get("avail", 1) != 1: formbit += f" avail={vi['avail']}({vi.get('avail_why')})"
             if vi.get("stale_proj"): formbit += " stale-proj-capped"
+            cm = ctx_mult(p, latest, sched) if sched.get(str(p["pro"]), {}).get("games", {}).get(str(latest)) else 1.0
+            if cm != 1.0: formbit += f" ctx={cm}"
             if is_goalie(p) and sched.get(str(p["pro"]), {}).get("games", {}).get(str(latest)):
                 formbit += f" p_start={goalie_start_p(p, latest, sched, vbyid)}"
             log(f"  {SLOTNAME[p['slot']]:4s} {p['name']:22s} {sched.get(str(p['pro']),{}).get('abbrev')} inj={p['inj']} value={vals[p['id']]}{formbit}{flag}")

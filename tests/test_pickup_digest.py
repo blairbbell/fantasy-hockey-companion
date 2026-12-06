@@ -68,6 +68,9 @@ def main():
     check("(d) injured / IR / day-to-day players that would rank in the top half are protected", all(any("while injured" in w for w in P3[i]) for i in (1, 2, 3)))
     R4 = [dict(p) for p in R]; R4[7]["inj"] = "OUT"; R4[7]["injured"] = True
     check("(d) a hurt low-ranked player is not protected by rank (and is still never a drop candidate in suggest)", PD.protection(R4, ROS)[14] == [])
+    R6 = [rp("Never Dropper", 31, own=10.0, inj="INJURY_RESERVE", slot=7)] + R
+    P6 = PD.protection(R6, {**ROS, 31: 1})
+    check("(a) a never_drop name is protected even last by rest-of-season value, low owned and injured", any("never-drop" in w for w in P6[31]))
     R5 = [rp("Never Starter", 21), rp("Never Dropper", 22)] + R
     P5 = PD.protection(R5, {**ROS, 21: 1, 22: 1})
     check("(a) never_start and never_drop names are protected even at the bottom of the roster", any("never-drop" in w for w in P5[21]) and any("never-drop" in w for w in P5[22]))

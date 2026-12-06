@@ -1,8 +1,8 @@
-# One-tap approval for pickup suggestions (design only, not built)
+# One-tap approval for pickup suggestions (option A is built; B and C are not)
 
 Pickup suggestions (`pickup_digest`, `pickup_planner`, `news_alerts`) are suggestions only. Nothing in this
 project adds, drops or claims on a schedule. This note covers ways to approve a suggestion with one tap.
-None of them is implemented.
+Option A below is implemented (`approvals` + `approval_server`). B and C are not.
 
 ## What the alert channels can do
 
@@ -50,3 +50,30 @@ plus whatever access the chat platform has. Replies can be spoofed if the channe
 Use A with Home Assistant actionable notifications: the tap is authenticated by HA and stays on the LAN. A tap
 only records approval. The transaction stays a separate, hardcoded, re-checked one-off that a person starts.
 Consider B only if one-tap execution is worth running an always-on process that can write to your team.
+
+## Option A as built
+
+Flow: a suggestion alert goes out (`pickup_digest`, `pickup_planner --midweek`, `news_alerts`). For each numbered
+suggestion `approvals.offer()` writes a pending record to `data/logs/approvals.json` (mode 600) with the exact add and
+drop players, an expiry (digest 48 h, midweek 36 h, news 24 h) and a random single-use token, and publishes one ntfy
+item per suggestion with an **Approve #N** button. The button POSTs the token to `approval_server` on your LAN.
+The server marks that one suggestion `approved`, appends to `data/logs/approvals_log.jsonl`, and sends a
+confirmation through `FH_NOTIFY_CMD` (and to a webhook if configured). GET requests never approve anything, a new plan
+supersedes older pending items from the same source, bad tokens are rate limited per address, and request paths
+(which contain tokens) are never logged. The dashboard lists pending, approved and recent items without tokens.
+
+What an approval does: nothing else. There is no add/drop code, ESPN call or cookie in the tap path. A person (or an
+assistant you supervise) reads `python -m fh_companion.approvals list`, re-checks the roster, ownership, injuries and
+adds left, runs a separate hardcoded one-off for exactly that add/drop, then closes it with
+`python -m fh_companion.approvals done <id> "note"`. `tests/test_approvals.py` statically checks that the tap path, and
+everything it imports, contains no add/drop, ESPN, cookie or process-execution code, and that the check itself
+catches a planted violation.
+
+Opt-in setup: set `FH_APPROVAL_NTFY_URL` (your ntfy server; optionally `FH_APPROVAL_NTFY_TOPIC` and
+`FH_APPROVAL_NTFY_TOKEN_FILE`), `FH_APPROVAL_URL` (the address your phone can reach `approval_server` at), and run
+`python -m fh_companion.approval_server --bind <LAN-IP> --port 8138` as a service. Without `FH_APPROVAL_NTFY_URL`
+nothing is offered. Optional: `FH_APPROVAL_WEBHOOK_FILE` points at a file holding a webhook URL that receives this JSON
+when a suggestion is approved: `{"event": "fantasy_hockey_pickup_approved", "id", "number", "source", "add": {"id",
+"name", "team"}, "drop": {"id", "name"}, "weekly_gain", "rest_of_season_gain", "approved_at", "expires",
+"instruction"}`. Security notes: the phone must reach the listener, so keep it on the LAN or behind a VPN and never
+expose the port to the internet; a leaked token can only record approval of one specific, expiring suggestion.

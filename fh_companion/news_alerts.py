@@ -168,6 +168,9 @@ def main(argv=None):
         msg = message(x, ", ".join(injured_teammates(pull, pro, x["add"])))
         if PD.NOTIFY:
             subprocess.run(shlex.split(PD.NOTIFY) + ["Fantasy hockey: breaking pickup", msg], timeout=60, check=False)
+    if send and PD.NOTIFY:
+        from . import approvals as AP   # records approvals only; never transacts
+        AP.offer("news", [dict(x, n=i) for i, x in enumerate(send, 1)])
     return 0
 
 

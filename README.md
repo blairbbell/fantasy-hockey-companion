@@ -291,7 +291,10 @@ run, or (opt-in `auto_ir`) move players between the bench and an IR slot.
   (`python3 -m http.server 8137 --bind <LAN-IP> --directory data/dashboard`).
 - `python3 -m fh_companion.valuation_backtest` and `python3 -m fh_companion.matchup_backtest` test the rate-stat value
   model and the head-to-head variance strategy below. They print a recommended setting and never edit your config.
-- One-tap approval of suggestions is designed but not built: see [docs/one-tap-approval.md](docs/one-tap-approval.md).
+- One-tap approval (opt-in): the alerts above can carry an ntfy **Approve** button per suggestion. A tap only records
+  `approved` for that exact add/drop with an expiry and a single-use token (`python -m fh_companion.approval_server`,
+  `python -m fh_companion.approvals list|done|test`); nothing in that path can add or drop, and a test enforces it.
+  See [docs/one-tap-approval.md](docs/one-tap-approval.md).
 
 ## How the lineup optimizer values players
 

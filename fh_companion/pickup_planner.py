@@ -168,6 +168,8 @@ def main(argv=None):
     if a.midweek:
         if material(p, old) and PD.NOTIFY:
             subprocess.run(shlex.split(PD.NOTIFY) + ["Fantasy hockey: midweek pickups", msg], timeout=60, check=False)
+            from . import approvals as AP   # records approvals only; never transacts
+            AP.offer("midweek", p["moves"])
             tmp = STATE.with_suffix(".tmp"); tmp.write_text(json.dumps(rec, indent=1)); tmp.replace(STATE)
         else:
             print("midweek: no material change; no alert")

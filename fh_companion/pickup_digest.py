@@ -250,6 +250,9 @@ def main(argv=None):
     print(msg)
     if not a.dry_run and NOTIFY:
         subprocess.run(shlex.split(NOTIFY) + ["Fantasy hockey: Monday pickups", msg], timeout=60, check=False)
+        if sug and left > 0:
+            from . import approvals as AP   # records approvals only; never transacts (opt-in via FH_APPROVAL_NTFY_URL)
+            AP.offer("digest", sug)
     return 0
 
 

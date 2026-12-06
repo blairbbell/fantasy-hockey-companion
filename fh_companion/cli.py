@@ -30,6 +30,8 @@ COMMANDS = {
     "valuation_backtest": "Backtest the rate-stat value model (rate_model) against the live model",
     "matchup_backtest": "Backtest the head-to-head variance strategy (matchup_strategy)",
     "dashboard": "Write the read-only LAN dashboard page from local logs",
+    "approvals": "List / close phone approvals of pickup suggestions (records only; never transacts)",
+    "approval_server": "LAN-only tap listener that records one-tap approvals (never transacts)",
 }
 
 USAGE = """Usage: python -m fh_companion [--version] [--help] <command> [args...]

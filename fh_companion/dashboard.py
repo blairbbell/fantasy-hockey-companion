@@ -25,7 +25,7 @@ def paths(kit):
             "lineup_log": kit / "set_lineups.log", "plan": kit / "logs" / "pickup_plan_latest.json", "ir": kit / "logs" / "ir_moves.log",
             "notify": Path(os.environ["FH_NOTIFY_LOG"]) if os.environ.get("FH_NOTIFY_LOG") else None, "news": kit / "logs" / "news_alerts.log", "model": None,
             "context_bt": acc / "context_backtest_latest.json", "valuation_bt": acc / "valuation_backtest_latest.json",
-            "matchup_bt": acc / "matchup_backtest_latest.json"}
+            "matchup_bt": acc / "matchup_backtest_latest.json", "approvals": kit / "logs" / "approvals.json"}
 
 
 def model_flags(kit):
@@ -76,6 +76,19 @@ def table(rows, head):
     return f"<table><tr>{h}</tr>{b}</table>" if rows else "<p class=muted>No data yet.</p>"
 
 
+def approvals_section(kit):
+    """Pending / approved-awaiting-run / recent approvals. Never shows tokens."""
+    items = (_json(paths(kit)["approvals"]) or {}).get("items", {})
+    rows = []
+    order = {"approved": 0, "pending": 1, "done": 2, "expired": 3, "superseded": 4}
+    for r in sorted(items.values(), key=lambda r: (order.get(r["status"], 9), r["created"]), reverse=False)[:14]:
+        when = r.get("approved_at") or r["created"]
+        rows.append((r["status"].upper(), f"#{r['n']} {r['source']}", f"{r['add']['name']} ({r['add'].get('team') or ''})", r["drop"]["name"],
+                     when.replace("T", " ")[:16], r["expires"].replace("T", " ")[:16] if r["status"] == "pending" else (r.get("note") or "")))
+    note = "<p class=muted>A phone tap only records approval here. Nothing is added or dropped until the move is run as a separate one-off.</p>"
+    return "<h2>Pickup approvals</h2>" + note + (table(rows, ["Status", "Suggestion", "Add", "Drop", "Created / approved", "Expires / note"]) if rows else "<p class=muted>None yet.</p>")
+
+
 def build(kit=KIT, now=None):
     now = now or datetime.now()
     P = paths(kit)
@@ -119,6 +132,7 @@ def build(kit=KIT, now=None):
     ir = [l for l in _read(P["ir"], 6)]
     na = re.search(r"not-active: (.*)$", st)
     s.append("<h2>IR state</h2>" + (f"<p>Not active: {E(na.group(1))}</p>" if na else "") + "<pre>" + E("\n".join(ir)) + "</pre>")
+    s.append(approvals_section(kit))
     notes = [l for l in _read(P["notify"], 400) if "antasy hockey" in l][-12:] if P.get("notify") else []
     news = _read(P["news"], 5)
     s.append("<h2>Recent alerts and automated actions</h2><pre>" + E("\n".join(notes + ["", "news polls:"] + news)) + "</pre>")

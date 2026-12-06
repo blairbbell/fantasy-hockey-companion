@@ -6,7 +6,8 @@
                                 written only when the run succeeds or the retries run out, so the 9:20 report
                                 and alerts see one final result. AUTH / GUARD failures are never retried (a
                                 person is needed). After the run: make sure today's pre-game checks are armed
-                                (re-arm with retries) and run the read-only IR watch (fh_companion.ir_watch).
+                                (re-arm with retries) and, unless config auto_ir is true (the daily run then moves players itself via
+                                fh_companion.ir_moves), run the read-only IR watch (fh_companion.ir_watch).
   retry_check(...)              used by goalie_check.py / skater_check.py --apply: retry a failed check with a
                                 short backoff before puck drop; notifications from failed attempts are held and
                                 only the final attempt's failure is sent.
@@ -139,11 +140,12 @@ def daily(delays=DAILY_DELAYS, sleep=time.sleep, run=subprocess.run, mode="run",
     if not post_steps:
         return 0 if kind == "ok" else 1
     ensure_armed(run=run, sleep=sleep)
-    try:
-        from . import ir_watch
-        ir_watch.main([])
-    except Exception as e:  # noqa: BLE001
-        _log(f"ir_watch failed: {type(e).__name__}: {e}")
+    if not CFG.get("auto_ir"):
+        try:
+            from . import ir_watch
+            ir_watch.main([])
+        except Exception as e:  # noqa: BLE001
+            _log(f"ir_watch failed: {type(e).__name__}: {e}")
     return 0 if kind == "ok" else 1
 
 

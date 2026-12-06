@@ -29,7 +29,8 @@ DEFAULTS = {
     "never_start": [],          # player full names to always bench (unless on IR)
     "force_start": [],          # player full names to start even if ESPN tags them injured
     "never_drop": [],           # names the Monday pickup digest never suggests dropping (force_start is added)
-    "ir_first": [],             # names the IR watch suggests first when an IR slot opens
+    "ir_first": [],             # names that take the next open IR slot first
+    "auto_ir": False,           # true: the daily run moves players BN<->IR (never adds/drops); false: ir_watch alerts only
     # League scoring used for the goalie points recalculation in analyze.py
     "goalie_scoring": {"W": 4, "GA": -1, "SV": 0.2, "SO": 1, "OTL": 1},
     # Read-only HTML report (python -m fh_companion.report). Empty paths = defaults under data_dir.
@@ -56,6 +57,7 @@ STR_KEYS = {
 }
 LIST_KEYS = {"never_start", "force_start", "never_drop", "ir_first"}
 DICT_KEYS = {"lineup_slots", "goalie_scoring", "lineup_model"}
+BOOL_KEYS = {"auto_ir"}
 
 ENV_MAP = {
     "FH_LEAGUE_ID": ("league_id", int),
@@ -121,6 +123,10 @@ def _coerce(key, value, path: str):
     if key in LIST_KEYS:
         if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
             raise ConfigError(f"{path}: {key} must be a list of strings")
+        return value
+    if key in BOOL_KEYS:
+        if not isinstance(value, bool):
+            raise ConfigError(f"{path}: {key} must be true or false")
         return value
     if key in DICT_KEYS:
         if not isinstance(value, dict):

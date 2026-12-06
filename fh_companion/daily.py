@@ -61,6 +61,13 @@ def main():
     write(f"===== {ts()} fh_companion.daily mode={mode} =====")
     pull = next((l for l in step("pull", "fh_companion.pull_espn").splitlines() if l.startswith("HTTP")), "")
     step("analyze", "fh_companion.analyze")
+    if mode == "run" and CFG.get("auto_ir"):   # opt-in: BN<->IR moves only; a failure never blocks the lineup run
+        try:
+            p = subprocess.run([sys.executable, "-m", "fh_companion.ir_moves", "run"], cwd=ROOT, capture_output=True, text=True, timeout=900)
+            write(((p.stdout or "") + (p.stderr or "")).rstrip())
+            write(f"--- {ts()} ir_moves exit={p.returncode}")
+        except Exception as e:  # noqa: BLE001
+            write(f"--- {ts()} ir_moves failed: {type(e).__name__}: {e}")
     s = done(step(f"set_lineups {mode}", "fh_companion.set_lineups", mode), "set_lineups", mode == "run")
     v = done(step("verify", "fh_companion.set_lineups", "verify"), "verify", mode == "run")
     if mode == "run":

@@ -20,6 +20,7 @@ COMMANDS = {
     "draft_helper": "Offline draft-day board (no ESPN login)",
     "heal": "Self-healing wrapper: daily run with retries/backoff, notify only on final failure",
     "ir_watch": "Read-only IR alert: open IR slot or a healthy player stuck in IR",
+    "ir_moves": "Move players BN<->IR (opt-in via auto_ir; never adds or drops)",
     "pickup_digest": "Read-only weekly add/drop suggestions with expected gain (never transacts)",
     "weekly_audit": "Weekly self-audit of last week's lineups plus candidate model weights",
     "context_backtest": "Backtest opponent/back-to-back/line multipliers against the live model",

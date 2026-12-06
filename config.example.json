@@ -11,6 +11,7 @@
   "force_start": [],
   "never_drop": [],
   "ir_first": [],
+  "auto_ir": false,
   "goalie_scoring": {
     "W": 4,
     "GA": -1,

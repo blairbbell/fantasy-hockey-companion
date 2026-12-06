@@ -1,7 +1,7 @@
-"""ir_watch - read-only IR slot watch. Never moves anyone.
+"""ir_watch - read-only IR slot watch. Never moves anyone. Used when config "auto_ir" is false
+(with "auto_ir": true, fh_companion.ir_moves makes these moves itself and this watch is skipped).
 
-The lineup-only guard (espn_common.post_tx) refuses every IR slot move, so IR changes stay manual: this watch
-reads the morning pull and sends ONE alert (FH_NOTIFY_CMD) when an IR move would help and the situation changed:
+This watch reads the morning pull and sends ONE alert (FH_NOTIFY_CMD) when an IR move would help and the situation changed:
   - an IR slot is open and an IR-eligible (OUT / INJURY_RESERVE) player sits on the bench or in the lineup
   - a healthy player sits in an IR slot (ESPN blocks adds until he leaves it); paired with an injured bench
     player when one exists (a straight swap needs no drop)

@@ -90,9 +90,11 @@ def pro_schedule(s):
 
 # ---- LINEUP-ONLY GUARD -------------------------------------------------------------------
 # Every write to ESPN goes through post_tx(), and post_tx() refuses anything that is not a pure
-# lineup-slot move between players already on your roster. No adds/drops/FA/waiver/trade/IR.
+# lineup-slot move between players already on your roster. No adds/drops/FA/waiver/trade.
+# IR slot moves are refused unless the caller passes allow_ir=True, and even then only BN<->IR for a roster player.
 ALLOWED_TX_TYPES = {"ROSTER", "FUTURE_ROSTER"}           # ESPN lineup-change transaction types
-ACTIVE_OR_BENCH = {0, 1, 2, 3, 4, 5, 6, 7}              # C LW RW F D G UTIL BN  (8 = IR is forbidden)
+ACTIVE_OR_BENCH = {0, 1, 2, 3, 4, 5, 6, 7}              # C LW RW F D G UTIL BN  (8 = IR needs allow_ir=True)
+IR_SLOT, BENCH_SLOT = 8, 7
 ALLOWED_PAYLOAD_KEYS = {"isLeagueManager", "teamId", "type", "scoringPeriodId", "executionType", "items"}
 ALLOWED_ITEM_KEYS = {"playerId", "type", "fromLineupSlotId", "toLineupSlotId"}
 
@@ -101,7 +103,7 @@ class GuardRefused(Exception):
     pass
 
 
-def guard_lineup_payload(payload, roster_slots, team_id=None):
+def guard_lineup_payload(payload, roster_slots, team_id=None, allow_ir=False):
     """Raise GuardRefused unless payload is a lineup-only move. roster_slots = {playerId: currentSlotId}
     for your team at the payload's scoring period (freshly read). Nothing is sent if this raises."""
     team_id = TEAM if team_id is None else team_id
@@ -127,15 +129,18 @@ def guard_lineup_payload(payload, roster_slots, team_id=None):
         if it.get("type") != "LINEUP": no(f"item type {it.get('type')!r} is not LINEUP")
         pid, fr, to = it.get("playerId"), it.get("fromLineupSlotId"), it.get("toLineupSlotId")
         if pid not in roster_slots: no(f"player {pid} is not on the current roster")
-        if fr not in ACTIVE_OR_BENCH or to not in ACTIVE_OR_BENCH: no(f"player {pid} slot {fr}->{to} touches IR/invalid slot")
-        if roster_slots[pid] not in ACTIVE_OR_BENCH: no(f"player {pid} is currently in IR/invalid slot {roster_slots[pid]}")
+        if IR_SLOT in (fr, to) or roster_slots[pid] == IR_SLOT:      # IR move: only BN<->IR, only when the caller opts in
+            if not allow_ir: no(f"player {pid} slot {fr}->{to} touches IR/invalid slot")
+            if {fr, to} != {BENCH_SLOT, IR_SLOT}: no(f"player {pid} slot {fr}->{to}: IR moves are BN<->IR only")
+        if fr not in ACTIVE_OR_BENCH | {IR_SLOT} or to not in ACTIVE_OR_BENCH | {IR_SLOT}: no(f"player {pid} slot {fr}->{to} touches IR/invalid slot")
+        if roster_slots[pid] not in ACTIVE_OR_BENCH | ({IR_SLOT} if allow_ir else set()): no(f"player {pid} is currently in IR/invalid slot {roster_slots[pid]}")
         if roster_slots[pid] != fr: no(f"player {pid} fromLineupSlotId {fr} != current slot {roster_slots[pid]}")
         if fr == to: no(f"player {pid} no-op move")
     return True
 
 
-def post_tx(s, payload, roster_slots=None):
-    guard_lineup_payload(payload, roster_slots)          # raises GuardRefused -> nothing sent
+def post_tx(s, payload, roster_slots=None, allow_ir=False):
+    guard_lineup_payload(payload, roster_slots, allow_ir=allow_ir)   # raises GuardRefused -> nothing sent
     r = s.post(WRITES, json=payload, timeout=60, headers={"content-type": "application/json"})
     if r.status_code in (401, 403):
         print(EXPIRED_MSG.format(code=r.status_code), file=sys.stderr)

@@ -3,7 +3,8 @@
 # pull -> analyze -> set_lineups run -> set_lineups verify [-> repair + re-verify]
 # Pre-game goalie and skater checks are armed on every live run, even if a step fails.
 # LINEUP MOVES ONLY: every ESPN write goes through espn_common.post_tx(), whose guard refuses
-# anything other than LINEUP slot moves of current roster players (no FA/waiver/add/drop/IR).
+# anything other than LINEUP slot moves of current roster players (no FA/waiver/add/drop); IR (BN<->IR only)
+# needs allow_ir=True, which only ir_moves uses, and only when config auto_ir is true.
 # Usage: scripts/daily_lineups.sh run    (live: writes lineup changes)
 #        scripts/daily_lineups.sh        (default: plan = dry run, no writes)
 # Example cron (9:00 AM local):  0 9 * * * /path/to/fantasy-hockey-companion/scripts/daily_lineups.sh run
@@ -58,6 +59,11 @@ check_done() {  # check_done <label>: fail/partial/exception must be 0
 step pull    "$PY" -m fh_companion.pull_espn
 PULL=$(printf '%s\n' "$OUT" | grep -m1 '^HTTP' | sed 's/ | league:.*| scoringPeriod/ sp/')
 step analyze "$PY" -m fh_companion.analyze
+if [ "$MODE" = "run" ] && "$PY" -c 'import sys;from fh_companion.config import CFG;sys.exit(0 if CFG.get("auto_ir") else 1)' 2>/dev/null; then
+  # opt-in (config auto_ir): BN<->IR moves only; a failure here never blocks the lineup run
+  echo "--- $(ts) ir_moves" >> "$LOG"
+  timeout 900 "$PY" -m fh_companion.ir_moves run >> "$LOG" 2>&1 || echo "--- $(ts) ir_moves exit=$? (lineups continue)" >> "$LOG"
+fi
 step "set_lineups $MODE" "$PY" -m fh_companion.set_lineups "$MODE"
 [ "$MODE" = "run" ] && check_done "set_lineups run"
 SET=$(done_counts)

@@ -85,7 +85,8 @@ cp .env.example .env                    # optional; env vars override config.jso
 | `form_days` | Lineup only: `7` uses ESPN's last-7 split; any larger value uses last-15 (default `14`) |
 | `lineup_model` | Lineup only: overrides for the value model (see "How the lineup optimizer values players"); `{}` keeps the defaults |
 | `never_drop` | Pickup digest only: names never suggested as drops (`force_start` names are always protected too) |
-| `ir_first` | IR watch only: names that should take the next open IR slot first |
+| `ir_first` | IR moves / IR watch: names that take the next open IR slot first |
+| `auto_ir` | `true`: the daily run moves players bench <-> IR (never adds or drops). Default `false` (alerts only) |
 
 Environment overrides: `FH_LEAGUE_ID`, `FH_TEAM_ID`, `FH_SEASON`, `FH_SEASON_START`, `FH_DATA_DIR`,
 `FH_CONFIG`, `ESPN_COOKIES_FILE`, `ESPN_S2`, `ESPN_SWID`, `FH_STATUS_FILE`, `FH_LOG_DIR`, `FH_REPORT_OUT`,
@@ -247,21 +248,31 @@ run `python3 -m fh_companion.draft_helper` and use `take <name>`, `undo <name>`,
 The same actions work non-interactively: `--take NAME`, `--undo NAME`, `--next [POS]`, `--board`
 (and `--count N`, `--taken-file PATH`).
 
-## Automation helpers (all read-only except the existing lineup moves)
+## Automation helpers (lineup-slot moves only)
 
-None of these add, drop, claim or trade. They only read ESPN/NHL data, and `heal` only re-runs the existing
-lineup-only daily run.
+None of these add, drop, claim or trade. They only read ESPN/NHL data, re-run the existing lineup-only daily
+run, or (opt-in `auto_ir`) move players between the bench and an IR slot.
 
 - `python3 -m fh_companion.heal daily` runs the daily lineup script with up to 4 attempts (backoff 2, 6 and 12 minutes),
   never retries an auth or guard failure, writes `LAST_STATUS` once with the final result, and calls
   `FH_NOTIFY_CMD` only if the last attempt still fails. Afterwards it re-arms the pre-game checks if they failed to
-  schedule and runs `ir_watch`. `goalie_check`/`skater_check --apply` retry transient failures the same way.
+  schedule and, unless `auto_ir` is on, runs `ir_watch`. `goalie_check`/`skater_check --apply` retry transient failures the same way.
   Schedule it instead of `scripts/daily_lineups.sh`, e.g. `0 9 * * * python3 -m fh_companion.heal daily`.
-- `python3 -m fh_companion.ir_watch [--dry-run]` alerts (once per change) when an IR slot is open and an injured player
-  sits on your bench, or a healthy player is still in an IR slot. ESPN's lineup guard in this project refuses
-  IR-slot moves on purpose, so IR moves stay manual.
+- `python3 -m fh_companion.ir_moves [plan|run]` (set `"auto_ir": true` and the daily run calls it before
+  `set_lineups`): moves an injured (OUT / injured reserve) bench player into an open IR slot (`ir_first` names go
+  first, `force_start` names never go to IR), and moves a cleared player out of IR to the bench, or swaps him for an
+  injured bench player. It never makes a move that would need a drop; it alerts instead. The guard accepts IR moves
+  only from this module (`allow_ir=True`) and only as bench to IR or IR to bench for a player already on your roster;
+  adds, drops, trades, claims and active-slot to IR moves are still refused.
+- `python3 -m fh_companion.ir_watch [--dry-run]` is the alert-only alternative used while `auto_ir` is false: it
+  alerts (once per change) when an IR slot is open and an injured player sits on your bench, or a healthy player is
+  still in an IR slot.
 - `python3 -m fh_companion.pickup_digest [--dry-run]` simulates the rest of the matchup week and sends a numbered
-  "add X / drop Y" list with the expected weekly gain and adds left. Suggestions only.
+  "add X / drop Y" list with the weekly gain, the rest-of-season gain and adds left. Suggestions only. A swap is
+  listed only if the add's rest-of-season projected points beat the drop's. A player is never a drop candidate if he
+  is on `never_drop` / `force_start`, is above 50% owned (or ownership is unknown), is in the top half of your roster
+  by rest-of-season projected points, or is injured but would be in that top half when healthy; injured players are
+  never dropped. `--explain` prints every rostered player with ownership, rank and the reason he is protected.
 - `python3 -m fh_companion.weekly_audit [--dry-run] [--no-espn]` archives the daily pulls, scores last week's real lineups
   against the best possible (running score in `data/audit_history.jsonl`), and replays candidate model weights. A
   candidate is written to `data/lineup_model.json` only if it cuts league-wide bench points lost by at least 2% on the

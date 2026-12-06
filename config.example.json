@@ -9,6 +9,8 @@
   "bench_slots": 6,
   "never_start": [],
   "force_start": [],
+  "never_drop": [],
+  "ir_first": [],
   "goalie_scoring": {
     "W": 4,
     "GA": -1,

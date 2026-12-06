@@ -13,7 +13,7 @@ PY="${PYTHON:-python3}"; [ -x "$APP/.venv/bin/python" ] && PY="$APP/.venv/bin/py
 LOGDIR="${FH_LOG_DIR:-${FH_DATA_DIR:-$APP/data}/logs}"
 MODE="${1:-plan}"; [ "$MODE" = "run" ] || MODE="plan"
 mkdir -p "$LOGDIR"; cd "$APP" || exit 1
-LOG="$LOGDIR/daily_$(date +%Y%m%d).log"; STATUS="$LOGDIR/LAST_STATUS"
+LOG="$LOGDIR/daily_$(date +%Y%m%d).log"; STATUS="${FH_ATTEMPT_STATUS_FILE:-$LOGDIR/LAST_STATUS}"   # heal.py redirects per-attempt status
 export PYTHONUNBUFFERED=1
 ts() { date '+%Y-%m-%d %H:%M:%S %Z'; }
 status() { echo "$(ts) $*" > "$STATUS"; echo "$(ts) STATUS: $*" >> "$LOG"; }

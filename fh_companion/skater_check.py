@@ -322,6 +322,13 @@ def main(argv=None) -> int:
         setattr(args, k, bool(getattr(args, k, False)))
     log = GC._log_to(_log_dir() / f"skater_check_{datetime.now().astimezone():%Y%m%d}.log")
     try:
+        if args.apply and args.func is run_check:
+            # Self-heal: retry a failed scratch check before puck drop; only the last failure alerts.
+            try:
+                from . import heal
+            except ImportError:  # flat kit layout
+                import heal
+            return int(heal.retry_check(run_check, args, log, GC, heal.SKATER_DELAYS) or 0)
         return int(args.func(args, log) or 0)
     except SystemExit:
         raise

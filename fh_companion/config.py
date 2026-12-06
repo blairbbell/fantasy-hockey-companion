@@ -28,6 +28,8 @@ DEFAULTS = {
     "bench_slots": 6,
     "never_start": [],          # player full names to always bench (unless on IR)
     "force_start": [],          # player full names to start even if ESPN tags them injured
+    "never_drop": [],           # names the Monday pickup digest never suggests dropping (force_start is added)
+    "ir_first": [],             # names the IR watch suggests first when an IR slot opens
     # League scoring used for the goalie points recalculation in analyze.py
     "goalie_scoring": {"W": 4, "GA": -1, "SV": 0.2, "SO": 1, "OTL": 1},
     # Read-only HTML report (python -m fh_companion.report). Empty paths = defaults under data_dir.
@@ -52,7 +54,7 @@ STR_KEYS = {
     "season_start", "data_dir", "cookies_file", "status_file",
     "log_dir", "analysis_file", "report_out",
 }
-LIST_KEYS = {"never_start", "force_start"}
+LIST_KEYS = {"never_start", "force_start", "never_drop", "ir_first"}
 DICT_KEYS = {"lineup_slots", "goalie_scoring", "lineup_model"}
 
 ENV_MAP = {

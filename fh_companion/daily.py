@@ -2,11 +2,13 @@
 Equivalent to scripts/daily_lineups.sh, for use with Task Scheduler, launchd or cron.
 Usage: python -m fh_companion.daily [plan|run]     (default: plan = no writes)
 Writes data/logs/daily_YYYYMMDD.log and a one-line data/logs/LAST_STATUS. Exit 0 OK, 1 FAIL, 2 AUTH, 3 GUARD."""
+import os
 import re
 import subprocess
 import sys
 import time
 from datetime import datetime
+from pathlib import Path
 
 from .config import CFG, ROOT
 
@@ -20,7 +22,7 @@ def main():
         if time.time() - old.stat().st_mtime > 30 * 86400:
             old.unlink()
     log = LOGDIR / f"daily_{datetime.now():%Y%m%d}.log"
-    status_file = LOGDIR / "LAST_STATUS"
+    status_file = Path(os.environ.get("FH_ATTEMPT_STATUS_FILE") or LOGDIR / "LAST_STATUS")   # heal.py redirects per-attempt status
     ts = lambda: datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
 
     def write(msg):

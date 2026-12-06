@@ -1202,6 +1202,10 @@ def main(argv: list[str] | None = None) -> int:
     log_path = log_dir / f"goalie_check_{datetime.now().astimezone().strftime('%Y%m%d')}.log"
     log = _log_to(log_path)
     try:
+        if getattr(args, "apply", False) and args.func is run_check:
+            # Self-heal: retry a failed pre-game check before puck drop; only the last failure alerts.
+            from . import heal
+            return int(heal.retry_check(run_check, args, log, sys.modules[__name__], heal.GOALIE_DELAYS) or 0)
         return int(args.func(args, log) or 0)
     except KeyboardInterrupt:
         return 130

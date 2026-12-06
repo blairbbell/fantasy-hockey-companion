@@ -55,6 +55,8 @@ DEFAULTS = {
     "b2b_self": 0.0, "b2b_opp": 0.0,
     "line_signal": False,         # PP1 / top-6 F / top-4 D role vs season share (Daily Faceoff lines)
     "line_k_pp1": 0.0, "line_k_top": 0.0,
+    "rate_blend": 0.0,            # rate_model weight in the skater value (0 = off; see valuation_backtest)
+    "matchup_lambda": 0.0,        # H2H variance strategy (matchup_strategy; 0 = off; see matchup_backtest)
     "ctx_mult_min": 0.8, "ctx_mult_max": 1.2,
 }
 

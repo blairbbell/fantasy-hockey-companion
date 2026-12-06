@@ -278,6 +278,20 @@ run, or (opt-in `auto_ir`) move players between the bench and an IR slot.
   candidate is written to `data/lineup_model.json` only if it cuts league-wide bench points lost by at least 2% on the
   whole archive and on the last 7 days without hurting your team; copy it into `config.json` to use it.
 - `python3 -m fh_companion.context_backtest` tests the optional context multipliers below against your live model.
+- `python3 -m fh_companion.pickup_planner [--dry-run] [--midweek]` plans a sequence of add/drop moves across the rest
+  of the matchup week (light and heavy NHL nights, open slots, adds left, waiver timing) and reports the expected gain
+  versus making no moves. It uses the same drop protection and rest-of-season gate as the digest. The Monday digest
+  includes this plan. `--midweek` (e.g. Thursday) alerts only if the plan changed materially. Suggestions only.
+- `python3 -m fh_companion.news_alerts [--dry-run]` (a few times a day) compares Daily Faceoff lines with each free
+  agent's season role. It alerts only when a newly promoted player (PP1, top-6 F / top-4 D) beats your weakest
+  droppable player by max(15 points, 10%) rest of season. It names an injured teammate as the likely reason. At most
+  2 alerts a day, one per player and role per week. Suggestions only.
+- `python3 -m fh_companion.dashboard` writes `data/dashboard/index.html`: points lost by week, accuracy tests,
+  today's lineup decisions and why, the pending pickup plan, IR state and recent alerts. Serve it on your LAN only
+  (`python3 -m http.server 8137 --bind <LAN-IP> --directory data/dashboard`).
+- `python3 -m fh_companion.valuation_backtest` and `python3 -m fh_companion.matchup_backtest` test the rate-stat value
+  model and the head-to-head variance strategy below. They print a recommended setting and never edit your config.
+- One-tap approval of suggestions is designed but not built: see [docs/one-tap-approval.md](docs/one-tap-approval.md).
 
 ## How the lineup optimizer values players
 
@@ -308,6 +322,15 @@ only gets value on days their NHL team plays. Players whose game has already sta
   (0.8–1.2), cached, and fall back to no adjustment if a source is down. In our backtest neither beat the live
   model on both the season-long signal test and the lineup replay, so they stay off; run `context_backtest` on
   your league before turning them on.
+- **Rate-stat model (off by default)**: `rate_blend` blends in `rate_model`, which uses shots, assists, hits and
+  blocks per 60, PPP per power-play hour, TOI and PP TOI (half the last 5 games, half the season), and shooting %
+  shrunk toward the player's previous-season xG per shot (MoneyPuck) and his three prior NHL seasons. It predicted
+  single games better than a shrunk points-per-game baseline (MSE 4.02 -> 3.95), but the lineup replay did not pass
+  on the last 7 days, so it stays at 0. Run `valuation_backtest` before turning it on.
+- **Head-to-head matchup strategy (not wired in)**: `matchup_strategy` values a skater at mean + lambda x SD. Lambda
+  is positive when you are projected to lose and negative when you are well ahead. SD comes from his stat mix
+  (goals are lumpy; hits and blocks are steady). In a two-week replay of all 12 teams it changed 2 of 168 team-days
+  and flipped no matchups, so `matchup_lambda` stays 0 and `set_lineups` does not read it.
 
 ## License
 

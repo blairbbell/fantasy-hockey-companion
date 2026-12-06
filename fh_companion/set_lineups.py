@@ -175,6 +175,27 @@ def context():
             log(f"  context unavailable ({type(e).__name__}: {e}); multipliers off")
     return _CTX["obj"]
 
+def rate_adjust(players, vals, vbyid, sched):
+    """Scale skater values by rate_model.blend_ratio when lineup_model rate_blend > 0 (off by default)."""
+    w = MODEL.get("rate_blend") or 0
+    if not w: return
+    try:
+        from . import nhl_stats as N, rate_model as RM
+        days = N.load_range(SEASON_START, date.today() - timedelta(days=1), fetch=CTX_FETCH)
+        pri, mp = RM.load_priors(fetch=False)
+        book = RM.RateBook(days, date.today(), pri, mp)
+        n = 0
+        for p in players:
+            if is_goalie(p): continue
+            npid = book.nhl_pid(sched.get(str(p["pro"]), {}).get("abbrev"), p["name"])
+            r = book.value(npid)[0] if npid else None
+            m = RM.blend_ratio(r, (vbyid.get(p["id"]) or {}).get("base"), w)
+            if m != 1.0:
+                vals[p["id"]] = round(vals[p["id"]] * m, 3); vbyid[p["id"]]["rate_mult"] = round(m, 3); n += 1
+        log(f"  rate model on (w={w}, {n} skaters adjusted)")
+    except Exception as e:  # noqa: BLE001 - never let the rate model break a lineup
+        log(f"  rate model unavailable ({type(e).__name__}: {e}); values unchanged")
+
 def ctx_mult(p, spid, sched):
     c = context()
     return c.mult(p, spid, sched, is_goalie(p)) if c is not None else 1.0
@@ -230,6 +251,7 @@ def main():
     pm = pool_means(players0)
     for p in players0:
         vals[p["id"]], vinfo[p["name"]] = value(p, pm[is_goalie(p)]); vbyid[p["id"]] = vinfo[p["name"]]
+    rate_adjust(players0, vals, vbyid, sched)
     names = {p["id"]: p["name"] for p in players0}
     if mode in ("plan", "run", "repair"): log_goalie_sources(players0, sched, vbyid, [latest, latest + 1])
     if mode == "run": LOG.write_text("", encoding="utf-8")
@@ -243,6 +265,7 @@ def main():
                 formbit = f" form={vi['form_pg']}"
             if vi.get("avail", 1) != 1: formbit += f" avail={vi['avail']}({vi.get('avail_why')})"
             if vi.get("stale_proj"): formbit += " stale-proj-capped"
+            if vi.get("rate_mult"): formbit += f" rate={vi['rate_mult']}"
             cm = ctx_mult(p, latest, sched) if sched.get(str(p["pro"]), {}).get("games", {}).get(str(latest)) else 1.0
             if cm != 1.0: formbit += f" ctx={cm}"
             if is_goalie(p) and sched.get(str(p["pro"]), {}).get("games", {}).get(str(latest)):

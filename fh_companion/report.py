@@ -154,6 +154,8 @@ _TS = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})(?: (\S+))?\s+(.*)$")
 
 def read_status(status_file, log_dir, now=None, stale_hours=26) -> dict:
     now = now or datetime.now()
+    if now.tzinfo is not None:  # fixture/snapshot times carry an offset; LAST_STATUS times are local wall time
+        now = now.astimezone().replace(tzinfo=None)
     status_file, log_dir = Path(status_file), Path(log_dir)
     out = {"file": str(status_file), "state": "missing", "level": "bad", "line": None, "time": None,
            "age_h": None, "result": None, "sp": None, "set": None, "verify": None, "not_active": None,

@@ -226,10 +226,24 @@ def main(argv=None):
     if a.explain:
         for r, n, o, pts, why in explain(data, cfg, today):
             print(f"#{r:<2} {n:22s} own={'?' if o is None else format(o, '.0f') + '%':>5} ros={pts:7.1f}  {'PROTECTED: ' + '; '.join(why) if why else 'droppable'}")
-    spids, left, sug = suggest(data, cfg, today, a.top or None)
-    msg = message(sug, left, today)
-    rec = {"date": today.isoformat(), "spids": spids, "adds_used": data["adds_used"], "adds_left": left, "suggestions": sug, "message": msg}
+    weekplan = None
+    try:   # schedule-aware sequence across the week (pickup_planner); the single-swap list is the fallback
+        from . import pickup_planner as PP
+        weekplan = PP.plan(data, cfg, today)
+    except Exception as e:  # noqa: BLE001
+        print(f"planner failed ({type(e).__name__}: {e}); using single swaps")
+    if weekplan and weekplan["moves"]:
+        spids, left, sug = weekplan["spids"], weekplan["adds_left"], weekplan["moves"]
+        msg = PP.message(weekplan, today)
+    else:
+        spids, left, sug = suggest(data, cfg, today, a.top or None)
+        msg = message(sug, left, today)
+    rec = {"date": today.isoformat(), "spids": spids, "adds_used": data["adds_used"], "adds_left": left, "suggestions": sug, "message": msg,
+           "plan": weekplan}
     (DATA / "logs").mkdir(parents=True, exist_ok=True)
+    if weekplan and not a.dry_run:
+        st = DATA / "logs" / "pickup_plan_latest.json"
+        tmp = st.with_suffix(".tmp"); tmp.write_text(json.dumps(dict(weekplan, date=today.isoformat(), message=msg), indent=1)); tmp.replace(st)
     if not a.dry_run:
         for name in (f"pickup_digest_{today:%Y%m%d}.json", "pickup_digest_latest.json"):
             tmp = DATA / "logs" / (name + ".tmp"); tmp.write_text(json.dumps(rec, indent=1)); tmp.replace(DATA / "logs" / name)

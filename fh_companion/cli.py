@@ -25,6 +25,11 @@ COMMANDS = {
     "weekly_audit": "Weekly self-audit of last week's lineups plus candidate model weights",
     "context_backtest": "Backtest opponent/back-to-back/line multipliers against the live model",
     "backtest": "Replay saved pulls with alternative lineup-model settings",
+    "pickup_planner": "Read-only schedule-aware weekly add/drop plan with expected gain vs no moves",
+    "news_alerts": "Read-only breaking-news pickup alerts (PP1 / top-6 promotions; never transacts)",
+    "valuation_backtest": "Backtest the rate-stat value model (rate_model) against the live model",
+    "matchup_backtest": "Backtest the head-to-head variance strategy (matchup_strategy)",
+    "dashboard": "Write the read-only LAN dashboard page from local logs",
 }
 
 USAGE = """Usage: python -m fh_companion [--version] [--help] <command> [args...]

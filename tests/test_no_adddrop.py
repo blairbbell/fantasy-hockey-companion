@@ -39,7 +39,9 @@ def main():
         print(("PASS  " if cond else "FAIL  ") + name)
         if not cond: fails += 1
     NO_WRITE = [f"fh_companion/{m}.py" for m in ("heal", "pickup_digest", "ir_watch", "weekly_audit", "context_model", "line_combos",
-                "nhl_stats", "context_backtest", "backtest", "analyze", "pull_espn", "report", "daily")] + \
+                "nhl_stats", "context_backtest", "backtest", "analyze", "pull_espn", "report", "daily",
+                "pickup_planner", "news_alerts", "dashboard", "matchup_strategy", "rate_model", "valuation_backtest",
+                "matchup_backtest")] + \
                ["scripts/daily_lineups.sh", "scripts/schedule_goalie_checks.sh", "scripts/report_after_daily.sh"]
     for f in NO_WRITE:
         h = write_calls(K / f)

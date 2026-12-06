@@ -84,10 +84,13 @@ cp .env.example .env                    # optional; env vars override config.jso
 | `form_weight` | Lineup only: blend of recent-form PPG into player value (`0` disables; `0.15` is a conservative nudge; capped at `0.5`) |
 | `form_days` | Lineup only: `7` uses ESPN's last-7 split; any larger value uses last-15 (default `14`) |
 | `lineup_model` | Lineup only: overrides for the value model (see "How the lineup optimizer values players"); `{}` keeps the defaults |
+| `never_drop` | Pickup digest only: names never suggested as drops (`force_start` names are always protected too) |
+| `ir_first` | IR watch only: names that should take the next open IR slot first |
 
 Environment overrides: `FH_LEAGUE_ID`, `FH_TEAM_ID`, `FH_SEASON`, `FH_SEASON_START`, `FH_DATA_DIR`,
 `FH_CONFIG`, `ESPN_COOKIES_FILE`, `ESPN_S2`, `ESPN_SWID`, `FH_STATUS_FILE`, `FH_LOG_DIR`, `FH_REPORT_OUT`,
-`FH_REPORT_NOTIFY_CMD`, `FH_GOALIE_NOTIFY_CMD`, `FH_FORM_WEIGHT`, `FH_FORM_DAYS`.
+`FH_REPORT_NOTIFY_CMD`, `FH_GOALIE_NOTIFY_CMD`, `FH_FORM_WEIGHT`, `FH_FORM_DAYS`, and `FH_NOTIFY_CMD` (a command that
+receives one alert message as its argument; used by `heal`, `ir_watch` and `pickup_digest`).
 Invalid JSON and mistyped values in `config.json` (or a bad env override) fail with a clear error;
 unknown keys are ignored with a warning.
 
@@ -244,6 +247,27 @@ run `python3 -m fh_companion.draft_helper` and use `take <name>`, `undo <name>`,
 The same actions work non-interactively: `--take NAME`, `--undo NAME`, `--next [POS]`, `--board`
 (and `--count N`, `--taken-file PATH`).
 
+## Automation helpers (all read-only except the existing lineup moves)
+
+None of these add, drop, claim or trade. They only read ESPN/NHL data, and `heal` only re-runs the existing
+lineup-only daily run.
+
+- `python3 -m fh_companion.heal daily` runs the daily lineup script with up to 4 attempts (backoff 2, 6 and 12 minutes),
+  never retries an auth or guard failure, writes `LAST_STATUS` once with the final result, and calls
+  `FH_NOTIFY_CMD` only if the last attempt still fails. Afterwards it re-arms the pre-game checks if they failed to
+  schedule and runs `ir_watch`. `goalie_check`/`skater_check --apply` retry transient failures the same way.
+  Schedule it instead of `scripts/daily_lineups.sh`, e.g. `0 9 * * * python3 -m fh_companion.heal daily`.
+- `python3 -m fh_companion.ir_watch [--dry-run]` alerts (once per change) when an IR slot is open and an injured player
+  sits on your bench, or a healthy player is still in an IR slot. ESPN's lineup guard in this project refuses
+  IR-slot moves on purpose, so IR moves stay manual.
+- `python3 -m fh_companion.pickup_digest [--dry-run]` simulates the rest of the matchup week and sends a numbered
+  "add X / drop Y" list with the expected weekly gain and adds left. Suggestions only.
+- `python3 -m fh_companion.weekly_audit [--dry-run] [--no-espn]` archives the daily pulls, scores last week's real lineups
+  against the best possible (running score in `data/audit_history.jsonl`), and replays candidate model weights. A
+  candidate is written to `data/lineup_model.json` only if it cuts league-wide bench points lost by at least 2% on the
+  whole archive and on the last 7 days without hurting your team; copy it into `config.json` to use it.
+- `python3 -m fh_companion.context_backtest` tests the optional context multipliers below against your live model.
+
 ## How the lineup optimizer values players
 
 Each player's value per game blends ESPN's rest-of-season projection and last season's points per game, shrunk
@@ -265,6 +289,14 @@ only gets value on days their NHL team plays. Players whose game has already sta
 - **Blend weights**: `blend` is `legacy` (above) by default. `weighted` uses `weights` (season, last_year,
   last7, last15, proj) instead, and `shrink_high` pulls values above the pool mean toward it. In backtests on
   two weeks of league-wide data the weighted blend did not beat `legacy`, so it is opt-in.
+- **Context multipliers (off by default)**: `opp_adjust` scales skater value by the opponent's goals and shots
+  allowed (`opp_k_ga`, `opp_k_sa`) and goalie value by the opponent's goals and shots for (`opp_k_gf_goalie`,
+  `opp_k_sf_goalie`), with back-to-back penalties (`b2b_self`, `b2b_opp`), from the public NHL stats API.
+  `line_signal` boosts first power-play unit and top-6 forward / top-4 defense players (`line_k_pp1`, `line_k_top`)
+  from Daily Faceoff line combinations for today and tomorrow. Both are clamped to `ctx_mult_min`..`ctx_mult_max`
+  (0.8–1.2), cached, and fall back to no adjustment if a source is down. In our backtest neither beat the live
+  model on both the season-long signal test and the lineup replay, so they stay off; run `context_backtest` on
+  your league before turning them on.
 
 ## License
 

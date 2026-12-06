@@ -18,6 +18,12 @@ COMMANDS = {
     "goalie_check": "Schedule or run a starting-goalie check (lineup slots only)",
     "report": "Write the read-only HTML status report",
     "draft_helper": "Offline draft-day board (no ESPN login)",
+    "heal": "Self-healing wrapper: daily run with retries/backoff, notify only on final failure",
+    "ir_watch": "Read-only IR alert: open IR slot or a healthy player stuck in IR",
+    "pickup_digest": "Read-only weekly add/drop suggestions with expected gain (never transacts)",
+    "weekly_audit": "Weekly self-audit of last week's lineups plus candidate model weights",
+    "context_backtest": "Backtest opponent/back-to-back/line multipliers against the live model",
+    "backtest": "Replay saved pulls with alternative lineup-model settings",
 }
 
 USAGE = """Usage: python -m fh_companion [--version] [--help] <command> [args...]

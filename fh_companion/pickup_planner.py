@@ -25,7 +25,8 @@ DATA = Path(CFG["data_dir"])
 
 DAYNAME = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 MIN_GAIN, MATERIAL = 1.0, 3.0
-NEVER_START, FORCE_START = PD.NEVER_START, PD.FORCE_START
+from . import player_overrides as PO  # per-player lineup overrides with expiry
+OVERRIDES = PD.OVERRIDES
 STATE = DATA / "logs" / "pickup_plan_latest.json"
 
 
@@ -36,7 +37,8 @@ def day_points(players, vals, sched, sp, slots, cfg):
     for p in mov:
         has = bool(sched.get(p["pro"], {}).get(sp))
         v, i = vals[p["id"]]
-        forced = ((p["name"] in NEVER_START) or p["inj"] in PD.NO_START or p["injured"]) and p["name"] not in FORCE_START
+        act = PO.action_for(p["name"], OVERRIDES, PD.SEASON_DAY1 + timedelta(days=int(sp) - 1), p)
+        forced = ((act == "force_bench") or p["inj"] in PD.NO_START or p["injured"]) and act != "force_start"
         info[p["id"]] = dict(has=has, locked=False, forced=forced, w=round(v * PD.goalie_p(p, i, sched, sp, cfg), 3) if has else 0.0)
     desired = lineup_opt.assign(mov, info, slots, 6)
     st = [pid for pid, sl in desired.items() if sl != 7 and info[pid]["has"] and not info[pid]["forced"]]

@@ -2,7 +2,8 @@
 import gzip, json, sys, tempfile
 from pathlib import Path
 from fh_companion import weekly_audit as WA, lineup_model as LM
-WA.NEVER = {"Never Starter"}
+from fh_companion import player_overrides as PO
+WA.OVERRIDES = PO.parse({"overrides": [{"player": "Never Starter", "action": "force_bench", "until": "2099-01-01"}]})[0]
 _fails = [0]
 def check(name, cond):
     print(("PASS  " if cond else "FAIL  ") + name)

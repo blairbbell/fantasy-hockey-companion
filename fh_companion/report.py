@@ -510,6 +510,27 @@ def _weekday_label(week, spid) -> str:
     return str(spid)
 
 
+
+def player_overrides_section(cfg, now=None) -> str:
+    """Active / expired per-player lineup overrides with expiry (player_overrides.json). Read-only."""
+    try:
+        from . import player_overrides as PO
+        ovr, warns = PO.load()
+        rows = [(r["player"], r["action"].replace("_", " "), r["expiry"], r["status"].replace("_", " "))
+                for r in PO.summary_rows(ovr, (now or datetime.now()).date())]
+        h = "<section id='overrides'><h2>Player lineup overrides</h2>"
+        if rows:
+            h += "<table><tr><th>Player</th><th>Override</th><th>Expiry</th><th>Status</th></tr>"
+            h += "".join("<tr>" + "".join(f"<td>{_e(c)}</td>" for c in r) + "</tr>" for r in rows) + "</table>"
+        else:
+            h += "<p class='muted'>None. Every healthy player is lined up by value.</p>"
+        for w in warns:
+            h += f"<div class='alert'>&#9888; {_e(w)}</div>"
+        return h + "</section>"
+    except Exception as e:  # noqa: BLE001
+        return f"<section id='overrides'><h2>Player lineup overrides</h2><p class='muted'>Unavailable ({_e(type(e).__name__)}).</p></section>"
+
+
 def render(model) -> str:
     s, t, form = model["status"], model["tx"], model["form"]
     week = model.get("week_games")
@@ -543,6 +564,7 @@ def render(model) -> str:
         out.append(f"<details><summary>Latest log: {_e(s['log_name'])} (last {len(s['log_tail'])} lines)</summary><pre>"
                    + _e("\n".join(s["log_tail"])) + "</pre></details>")
     out.append("</section>")
+    out.append(model.get("overrides_html") or "")
     # 2. transactions / IR
     out.append("<section id='transactions'><h2>Pending moves &amp; IR</h2>")
     for h in t["healthy_in_ir"]:
@@ -715,6 +737,7 @@ def build_model(snap, cfg, now=None, history=None) -> dict:
             "week_games": week_schedule(snap, cfg),
             "history": history or []}
     model["weekly"] = weekly_summary(snap, cfg, model, now=now)
+    model["overrides_html"] = player_overrides_section(cfg, now)
     return model
 
 

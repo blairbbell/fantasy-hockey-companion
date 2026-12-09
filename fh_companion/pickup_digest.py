@@ -29,8 +29,9 @@ from .espn_common import STAT_SEASON, STAT_LAST_YEAR, STAT_PROJ, STAT_L7
 DATA = Path(CFG["data_dir"])
 TEAM, SEASON_DAY1 = CFG["team_id"], date.fromisoformat(CFG["season_start"])
 ADDS_MAX = int(CFG["adds_limit"]) if CFG.get("adds_limit") is not None else 4
-NEVER_START, FORCE_START = set(CFG["never_start"]), set(CFG["force_start"])
-NEVER_DROP = set(CFG.get("never_drop") or []) | FORCE_START
+from . import player_overrides as PO  # per-player lineup overrides with expiry; no hard-coded names
+OVERRIDES, OVERRIDE_WARNINGS = PO.load()
+NEVER_DROP = set(CFG.get("never_drop") or []) | set(CFG.get("force_start") or [])   # drop protection is separate from lineup overrides
 OWN_PROTECT = 50.0     # percent owned above this is never dropped
 DROP_POOL = 4          # lowest-value healthy skaters considered as drops
 LONG_DAYS = 14         # a swap must also gain over the next two weeks
@@ -75,7 +76,7 @@ def values(players, cfg, fw=0.15, healthy=False):
     for p in players:
         g = lineup_opt.is_goalie(p)
         v, i = LM.player_value(p["stats"], g, None if healthy else p["inj"], False if healthy else p["injured"], cfg, fw, "last15",
-                               force_start=p["name"] in FORCE_START and p["team"] == TEAM, effective_value=lineup_opt.effective_value)
+                               force_start=PO.action_for(p["name"], OVERRIDES, date.today(), p) == "force_start" and p["team"] == TEAM, effective_value=lineup_opt.effective_value)
         out[p["id"]] = (v, i)
     return out
 
@@ -129,7 +130,8 @@ def week_points(players, vals, sched, spids, slots, cfg):
         for p in mov:
             has = bool(sched.get(p["pro"], {}).get(sp))
             v, i = vals[p["id"]]
-            forced = ((p["name"] in NEVER_START) or p["inj"] in NO_START or p["injured"]) and p["name"] not in FORCE_START
+            act = PO.action_for(p["name"], OVERRIDES, SEASON_DAY1 + timedelta(days=int(sp) - 1), p)
+            forced = ((act == "force_bench") or p["inj"] in NO_START or p["injured"]) and act != "force_start"
             info[p["id"]] = dict(has=has, locked=False, forced=forced, w=round(v * goalie_p(p, i, sched, sp, cfg), 3) if has else 0.0)
         desired = lineup_opt.assign(mov, info, slots, 6)
         tot += sum(info[pid]["w"] for pid, sl in desired.items() if sl != 7 and info[pid]["has"] and not info[pid]["forced"])

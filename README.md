@@ -72,8 +72,7 @@ cp .env.example .env                    # optional; env vars override config.jso
 | `season_start` | Date of scoring period 1, used only for date labels |
 | `lineup_slots` | Active slot counts by ESPN slot id: `0`=C `1`=LW `2`=RW `4`=D `5`=G `6`=UTIL. Fallback only: lineups read the counts from your league's settings when ESPN returns them. |
 | `bench_slots` | Bench size |
-| `never_start` | Player full names to always bench (unless on IR) |
-| `force_start` | Player full names allowed to start even while ESPN still tags them injured |
+| `never_start` / `force_start` | Legacy plain-name lists. They carry no expiry, so lineup logic ignores them with a warning; use `player_overrides.json` instead (see below). `force_start` names are still drop-protected and never moved into IR |
 | `goalie_scoring` | Your league's goalie points (used to recalculate goalie points in `analyze`) |
 | `data_dir` / `cookies_file` | Where pulls/logs and the cookie file live (relative to the repo root) |
 | `status_file` / `log_dir` | Report only: the daily run's `LAST_STATUS` and `daily_*.log` folder (default `data/logs/`) |
@@ -338,3 +337,26 @@ only gets value on days their NHL team plays. Players whose game has already sta
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+## Player lineup overrides and the post-lineup sanity check
+
+Per-player lineup overrides (force a player to the bench, or let him start even while ESPN tags him injured) live in one
+file, `player_overrides.json` in the repo root:
+
+```json
+{"overrides": [
+  {"player": "Example Player", "action": "force_start", "until": "2027-04-10"},
+  {"player": "Another Player", "action": "force_bench", "until_healthy": true}
+]}
+```
+
+Every override must carry an expiry: an `until` date (inclusive) or `until_healthy: true` (applies only while the
+player is not healthy). An override without either is ignored and a warning is logged. An expired override is ignored.
+The daily report and the dashboard list the overrides with their expiry and status.
+
+After the daily lineup run sets and verifies the lineups, `python -m fh_companion.lineup_sanity --apply` checks every
+day from today on. It flags any healthy rostered player with a game who sits on the bench while an eligible active slot
+is empty, or while a lower-valued eligible player starts (dual eligibility and goalie start probability included). For
+those days it re-sets the lineup once with valid overrides only. If a problem remains, or an override caused it, it sends
+one alert per day through `FH_NOTIFY_CMD` (or `FH_SANITY_NOTIFY_CMD`). It makes lineup moves only, never adds or drops.
+Set `FH_SANITY=0` to skip it.

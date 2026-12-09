@@ -2,7 +2,6 @@
 import sys
 from datetime import date
 from fh_companion import pickup_digest as PD, lineup_model as LM, pickup_planner as PP
-PD.NEVER_START.clear(); PD.NEVER_START.add("Never Starter"); PD.FORCE_START.clear(); PD.FORCE_START.add("Force Starter")
 PD.NEVER_DROP.update({"Never Starter", "Force Starter"}); PD.ADDS_MAX = 4
 fails = 0
 def check(name, cond):

@@ -80,6 +80,12 @@ if [ "$MODE" = "run" ] && printf '%s' "$VER" | grep -qE 'fail=[1-9]|partial=[1-9
   VER="$VER | repaired: $(done_counts)"
 fi
 if [ "$MODE" = "run" ]; then check_done verify; fi
+if [ "$MODE" = "run" ] && [ "${FH_SANITY:-1}" = "1" ]; then
+  # Post-lineup sanity check: flags healthy benched players with a game while an eligible slot is open or a
+  # lower-valued player starts; re-sets those days once (lineup moves only); one capped alert if it remains / an override caused it.
+  echo "--- $(ts) lineup sanity: lineup_sanity --apply" >> "$LOG"
+  timeout 1800 "$PY" -m fh_companion.lineup_sanity --apply >> "$LOG" 2>&1 || echo "--- $(ts) lineup sanity exit=$? (lineups already set)" >> "$LOG"
+fi
 INJ=$("$PY" - <<'PY' 2>/dev/null
 import csv
 from fh_companion.config import CFG

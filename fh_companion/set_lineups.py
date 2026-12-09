@@ -11,8 +11,8 @@ Slots: max-weight assignment over each player's full eligibleSlots (lineup_opt.p
        player starts whenever shifting starters between slots makes room; an exchange audit proves optimality.
        When config form_weight > 0, each player's value is nudged toward recent (last-7 or last-15) points per game.
 Rules: players with injuryStatus OUT / INJURY_RESERVE / SUSPENSION (or injured=True) are never put in active slots;
-       names in config `never_start` are always benched (unless on IR); names in `force_start` are allowed to start
-       even when ESPN still tags them injured.
+       per-player overrides (force_bench / force_start) come ONLY from player_overrides.json (player_overrides.py); each
+       needs an expiry (until date or until_healthy: true), otherwise it is ignored with a warning.
 Usage: python3 -m fh_companion.set_lineups [plan|run|verify] ...
 """
 from datetime import date, timedelta, datetime
@@ -38,8 +38,8 @@ SLOTS = CFG["lineup_slots"]   # {slot id: count}; C=0 LW=1 RW=2 D=4 G=5 UTIL=6
 BENCH, IR, BENCH_N = 7, 8, CFG["bench_slots"]
 SLOTNAME = {0: "C", 1: "LW", 2: "RW", 3: "F", 4: "D", 5: "G", 6: "UTIL", 7: "BN", 8: "IR"}
 NO_START = {"OUT", "INJURY_RESERVE", "SUSPENSION"}
-NEVER_START = set(CFG["never_start"])
-FORCE_START = set(CFG["force_start"])
+from . import player_overrides as PO  # per-player overrides with expiry
+OVERRIDES, OVERRIDE_WARNINGS = PO.load()
 BIG = 10**9
 LOG = DATA / "set_lineups.log"
 DESIRED_PATH = DATA / "lineup_desired.json"
@@ -80,11 +80,16 @@ STAT_KEYS = {STAT_SEASON: "season", STAT_LAST_YEAR: "last_year", STAT_PROJ: "pro
 def model_stats(p):
     return {STAT_KEYS[s["id"]]: s for s in p["stats"] if s["id"] in STAT_KEYS}
 
+def ovr_action(p, spid=None):
+    # Active override for player p on the scoring period's day (default: today).
+    on = date.fromisoformat(spid_date(spid)) if spid is not None else date.today()
+    return PO.action_for(p["name"], OVERRIDES, on, p)
+
 def value(p, pool_mean=None, cfg=None):
     """Per-game lineup value (lineup_model.player_value) with the configured form blend and force_start list."""
     return LM.player_value(model_stats(p), is_goalie(p), p.get("inj"), p.get("injured"), cfg or MODEL,
                            FORM_WEIGHT, "last7" if FORM_STAT == STAT_L7 else "last15", pool_mean=pool_mean,
-                           force_start=p["name"] in FORCE_START, effective_value=lineup_opt.effective_value)
+                           force_start=ovr_action(p) == "force_start", effective_value=lineup_opt.effective_value)
 
 def pool_means(players, cfg=None):
     """Mean pre-availability value of skaters / goalies for shrinkage (league rosters from the morning pull
@@ -213,7 +218,7 @@ def league_slots(s):
 
 
 def optimize(players, spid, sched, vals, now_ms, latest, slots=None, bench_n=BENCH_N, vinfo=None,
-             extra_forced=(), freeze=(), keep_active=()):
+             extra_forced=(), freeze=(), keep_active=(), ignore_overrides=False):
     """Desired slot per non-IR player for one scoring period (see lineup_opt.assign).
     extra_forced: ids that must sit (e.g. confirmed scratches); freeze: ids that must not move;
     keep_active: ids given a large bonus so they stay in an active slot (they may still shift slots)."""
@@ -223,7 +228,8 @@ def optimize(players, spid, sched, vals, now_ms, latest, slots=None, bench_n=BEN
         games = sched.get(str(p["pro"]), {}).get("games", {}).get(str(spid), [])
         has = bool(games)
         locked = (spid == latest and any(d <= now_ms + 60000 for d in games)) or p["id"] in freeze
-        forced = ((p["name"] in NEVER_START or unavailable(p)) and p["name"] not in FORCE_START) or p["id"] in extra_forced
+        act = None if ignore_overrides else ovr_action(p, spid)
+        forced = (((act == "force_bench") or unavailable(p)) and act != "force_start") or p["id"] in extra_forced
         w = vals.get(p["id"], 0.0) if has else 0.0
         if has and vinfo is not None: w = round(w * goalie_start_p(p, spid, sched, vinfo) * ctx_mult(p, spid, sched), 3)
         if has and p["id"] in keep_active and not forced: w += 1000.0
@@ -258,7 +264,9 @@ def main():
     if mode in ("plan", "run", "repair"):
         log(f"{datetime.now().isoformat(timespec='seconds')} mode={mode} latest={latest} final={final}")
         for p in sorted(players0, key=lambda x: -vals[x["id"]]):
-            flag = " NO-START" if ((unavailable(p) or p["name"] in NEVER_START) and p["name"] not in FORCE_START) and p["slot"] != IR else ""
+            act = ovr_action(p)
+            flag = " NO-START" if ((unavailable(p) or act == "force_bench") and act != "force_start") and p["slot"] != IR else ""
+            if act: flag += f" override={act}"
             formbit = ""
             vi = vinfo.get(p["name"]) or {}
             if FORM_WEIGHT > 0 and vi.get("form_pg") is not None:

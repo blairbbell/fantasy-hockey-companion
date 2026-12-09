@@ -28,7 +28,9 @@ HIST = KIT / "audit_history.jsonl"
 MODEL_PATH = KIT / "lineup_model.json"
 MIN_GAIN = 0.02            # candidate must cut league bench points lost by >= 2% (whole window and holdout)
 SLOTS = dict(CFG["lineup_slots"])
-NEVER, FORCE, TEAM = set(CFG["never_start"]), set(CFG["force_start"]), CFG["team_id"]
+from . import player_overrides as PO  # per-player lineup overrides with expiry
+OVERRIDES, _ = PO.load()
+TEAM = CFG["team_id"]
 SEASON_DAY1 = date.fromisoformat(CFG["season_start"])
 
 
@@ -60,8 +62,9 @@ def day_audit(players, sched_games, spid):
     mov = [p for p in players if p["slot"] != 8]
     has = {p["id"]: bool(sched_games(p, spid)) for p in mov}
     def forced(p):
-        return (p["name"] in NEVER or LM.availability(p.get("inj"), p.get("injured"), 99, True, LM.config())[0] == 0) \
-            and p["name"] not in FORCE
+        act = PO.action_for(p["name"], OVERRIDES, SEASON_DAY1 + timedelta(days=int(spid) - 1), p)
+        return (act == "force_bench" or LM.availability(p.get("inj"), p.get("injured"), 99, True, LM.config())[0] == 0) \
+            and act != "force_start"
     info = {p["id"]: dict(has=has[p["id"]], locked=False, forced=forced(p), w=max(p["pts"], 0) + 1e-3 if has[p["id"]] else 0.0) for p in mov}
     best = lineup_opt.assign(mov, info, SLOTS, CFG["bench_slots"])
     started = sum(p["pts"] for p in mov if p["slot"] != 7 and has[p["id"]])

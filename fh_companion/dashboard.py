@@ -76,6 +76,22 @@ def table(rows, head):
     return f"<table><tr>{h}</tr>{b}</table>" if rows else "<p class=muted>No data yet.</p>"
 
 
+def overrides_section(kit, today=None):
+    """Active / expired per-player lineup overrides with their expiry (player_overrides.json)."""
+    try:
+        from . import player_overrides as PO
+        ovr, warns = PO.load()
+        rows = [(r["player"], r["action"].replace("_", " "), r["expiry"], r["status"].replace("_", " "))
+                for r in PO.summary_rows(ovr, today or datetime.now().date())]
+    except Exception as e:  # noqa: BLE001
+        return f"<h2>Player lineup overrides</h2><p class=muted>Unavailable ({E(type(e).__name__)}).</p>"
+    h = "<h2>Player lineup overrides</h2>"
+    h += table(rows, ["Player", "Override", "Expiry", "Status"]) if rows else "<p class=muted>None. Every healthy player is lined up by value.</p>"
+    if warns:
+        h += "<pre>" + E("\n".join("WARNING: " + w for w in warns)) + "</pre>"
+    return h
+
+
 def approvals_section(kit):
     """Pending / approved-awaiting-run / recent approvals. Never shows tokens."""
     items = (_json(paths(kit)["approvals"]) or {}).get("items", {})
@@ -133,6 +149,7 @@ def build(kit=KIT, now=None):
     na = re.search(r"not-active: (.*)$", st)
     s.append("<h2>IR state</h2>" + (f"<p>Not active: {E(na.group(1))}</p>" if na else "") + "<pre>" + E("\n".join(ir)) + "</pre>")
     s.append(approvals_section(kit))
+    s.append(overrides_section(kit, now.date()))
     notes = [l for l in _read(P["notify"], 400) if "antasy hockey" in l][-12:] if P.get("notify") else []
     news = _read(P["news"], 5)
     s.append("<h2>Recent alerts and automated actions</h2><pre>" + E("\n".join(notes + ["", "news polls:"] + news)) + "</pre>")

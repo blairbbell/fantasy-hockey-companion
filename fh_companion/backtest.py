@@ -12,7 +12,13 @@ from .espn_common import STAT_SEASON, STAT_LAST_YEAR, STAT_PROJ, STAT_L7
 DATA = str(CFG["data_dir"]); HERE = DATA
 SEASON0 = date.fromisoformat(CFG["season_start"]) - timedelta(days=1)
 SLOTS = dict(CFG["lineup_slots"])
-NEVER = set(CFG["never_start"]); FORCE = set(CFG["force_start"]); MY_TEAM = CFG["team_id"]
+from . import player_overrides as PO  # per-player lineup overrides with expiry
+OVERRIDES, _ = PO.load()
+MY_TEAM = CFG["team_id"]
+SEASON_DAY1 = date.fromisoformat(CFG["season_start"])
+def _act(p, spid=None):
+    on = SEASON_DAY1 + timedelta(days=int(spid) - 1) if spid is not None else date.today()
+    return PO.action_for(p["name"], OVERRIDES, on, p)
 IDS = {"season": STAT_SEASON, "last_year": STAT_LAST_YEAR, "proj": STAT_PROJ, "last7": STAT_L7, "last15": f"02{CFG['season']}"}
 
 _cache = {}
@@ -79,7 +85,7 @@ def values(D, cfg, fw, spid):
     for pid, p in P.items():
         g = goalie(p)
         v, i = LM.player_value(p["stats"], g, p["inj"], p["injured"], cfg, fw, "last15", pool_mean=pm[g],
-                               force_start=p["name"] in FORCE and p["team"] == MY_TEAM,
+                               force_start=_act(p) == "force_start" and p["team"] == MY_TEAM,
                                effective_value=lineup_opt.effective_value)
         if g and cfg.get("goalie_start_prob"):
             tg = team_gp(D, p["pro"], spid); b2b = bool(D["sched"].get(p["pro"], {}).get(spid - 1))
@@ -101,7 +107,8 @@ def lineup(players, sched, spid, w, team):
     info = {}
     for p in mov:
         has = bool(sched.get(p["pro"], {}).get(spid))
-        forced = team == MY_TEAM and ((p["name"] in NEVER) or (LM.availability(p["inj"], p["injured"], 99, True, LM.config())[0] == 0)) and p["name"] not in FORCE
+        act = _act(p, spid)
+        forced = team == MY_TEAM and ((act == "force_bench") or (LM.availability(p["inj"], p["injured"], 99, True, LM.config())[0] == 0)) and act != "force_start"
         info[p["id"]] = dict(has=has, locked=False, forced=forced, w=(w.get(p["id"], 0) if has else 0.0))
     if not mov: return {}
     return lineup_opt.assign(mov, info, SLOTS, CFG["bench_slots"]), info

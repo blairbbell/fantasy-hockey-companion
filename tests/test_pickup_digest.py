@@ -2,7 +2,7 @@
 import sys
 from datetime import date
 from fh_companion import pickup_digest as PD, lineup_model as LM
-PD.NEVER_START.clear(); PD.NEVER_START.add("Never Starter"); PD.NEVER_DROP.update({"Never Starter", "Never Dropper"}); PD.ADDS_MAX = 4
+PD.NEVER_DROP.update({"Never Starter", "Never Dropper"}); PD.ADDS_MAX = 4
 _fails = [0]
 def check(name, cond):
     print(("PASS  " if cond else "FAIL  ") + name)
